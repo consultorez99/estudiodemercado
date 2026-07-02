@@ -18,7 +18,9 @@ const API_KEY = process.env.GEMINI_API_KEY;
 // (dev local), la API queda abierta. Se configura igual que GEMINI_API_KEY:
 //   firebase apphosting:secrets:set API_TOKEN
 const API_TOKEN = process.env.API_TOKEN;
-const MODEL = 'gemini-2.5-flash';
+// Cambiable sin tocar código (p. ej. si el modelo se depreca o falla la cuota):
+// variable de entorno GEMINI_MODEL en Render/App Hosting.
+const MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
 
 // Con responseSchema Gemini garantiza JSON válido con esta forma exacta;
 // parseModelJson queda solo como red de seguridad.
@@ -54,13 +56,33 @@ const SYSTEM_PROMPT =
   'mercado inferido por la fecha de publicación, o null si no hay dato). Usa null cuando el dato ' +
   'no esté en el texto; nunca lo inventes. Tu respuesta debe ser ÚNICAMENTE el código JSON válido.';
 
+// Error de Gemini con el detalle real, para que llegue al cliente y los logs.
+class GeminiError extends Error {
+  constructor(public status: number, public detail: string) {
+    super('GEMINI_API_ERROR');
+  }
+}
+
+// Extrae el mensaje humano del cuerpo de error de la API de Google.
+function geminiErrorDetail(status: number, body: string): string {
+  try {
+    const parsed = JSON.parse(body);
+    const msg = parsed?.error?.message;
+    if (typeof msg === 'string' && msg) return `${status}: ${msg.slice(0, 300)}`;
+  } catch {
+    /* cuerpo no-JSON */
+  }
+  return `${status}: ${body.slice(0, 300)}`;
+}
+
 // Call Gemini on a batch of raw text and return canonical listings.
 async function analyzeText(text: string): Promise<RawListing[]> {
   const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${API_KEY}`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
     {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      // La key va en header (no en la URL): no queda en logs de acceso ni URLs.
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': API_KEY! },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
         contents: [{ parts: [{ text }] }],
@@ -75,8 +97,8 @@ async function analyzeText(text: string): Promise<RawListing[]> {
 
   if (!response.ok) {
     const details = await response.text();
-    console.error('Gemini API error:', details);
-    throw new Error('GEMINI_API_ERROR');
+    console.error(`Gemini API error (${MODEL}):`, details);
+    throw new GeminiError(response.status, geminiErrorDetail(response.status, details));
   }
 
   const data: any = await response.json();
@@ -143,8 +165,8 @@ app.post('/api/analyze', async (req, res) => {
     const properties = await analyzeText(text);
     return res.json({ properties });
   } catch (err) {
-    if (err instanceof Error && err.message === 'GEMINI_API_ERROR') {
-      return res.status(502).json({ error: 'Error en la respuesta de la API de Gemini.' });
+    if (err instanceof GeminiError) {
+      return res.status(502).json({ error: `Gemini (${MODEL}) — ${err.detail}` });
     }
     console.error('Error procesando el lote:', err);
     return res.status(500).json({ error: 'Error procesando el lote con la IA.' });
@@ -175,8 +197,8 @@ app.post('/api/ingest', async (req, res) => {
       fromText.forEach((r) => (r.operation = op));
       collected.push(...fromText);
     } catch (err) {
-      if (err instanceof Error && err.message === 'GEMINI_API_ERROR') {
-        return res.status(502).json({ error: 'Error en la respuesta de la API de Gemini.' });
+      if (err instanceof GeminiError) {
+        return res.status(502).json({ error: `Gemini (${MODEL}) — ${err.detail}` });
       }
       console.error('Error analizando rawText:', err);
       return res.status(500).json({ error: 'Error procesando el texto capturado.' });

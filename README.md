@@ -1,34 +1,67 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# Estudio de Mercado Inmobiliario — Aguascalientes
 
-# Run and deploy your AI Studio app
+Herramienta de análisis de mercado inmobiliario (Archivist AI): dashboard de
+comparables, mapa, análisis de rendimiento, cap rate por zona, valuación
+hedónica (OLS por colonia) y captura de anuncios con IA.
 
-This contains everything you need to run your app locally.
+El proyecto tiene tres piezas:
 
-View your app in AI Studio: https://ai.studio/apps/abdeb164-6b6c-4c28-8001-baa860cad404
+| Pieza | Qué hace |
+|---|---|
+| **SPA React** (`src/`) | Dashboard, inventario, mapa, yield, cap rate, valuación hedónica, archive de estudios |
+| **Servidor Express** (`server/`) | `/api/analyze` (Gemini estructura texto crudo), `/api/ingest` + inbox (capturas de la extensión). La key de Gemini vive solo aquí |
+| **Pipeline de scraping** (`scraper_ags/`) | Scrapers de Inmuebles24/Lamudi/Vivanuncios → SQLite → CSVs para el modelo y la app. Ver su [README](scraper_ags/README.md) |
 
-## Run Locally
+También hay una extensión Chrome MV3 (`extension/`) que captura anuncios del
+portal que estés viendo y los manda al inbox del servidor.
 
-**Prerequisites:**  Node.js 18+
+## Desarrollo local
 
+**Prerequisitos:** Node.js 18+
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+```bash
+npm install
+npm run dev     # Vite en :3000 + Express en :3001 (Vite proxya /api)
+```
 
-`npm run dev` starts two processes via `concurrently`:
-- **client** — Vite on `http://localhost:3000`
-- **server** — Express on `http://localhost:3001`
+Variables en `.env.local` (ver [.env.example](.env.example)):
 
-The Gemini API key never reaches the browser: the AI Importer posts raw text to
-`POST /api/analyze` on the Express server ([server/index.ts](server/index.ts)),
-which holds the key and calls Gemini. In dev, Vite proxies `/api` to the server.
+- `GEMINI_API_KEY` — para `/api/analyze` y el rawText de `/api/ingest`.
+- `API_TOKEN` — opcional en local. Si está definido, todo `/api` exige el
+  header `X-Api-Token` (la app tiene un campo en AI Importer y la extensión
+  en su popup).
 
-## Production
+## Tests y checks
 
-`npm run build` then `npm start`. The Express server serves the built SPA from
-`dist/` **and** the `/api` routes from a single service (Cloud Run model), reading
-`GEMINI_API_KEY` and `PORT` from the environment.
+```bash
+npm test        # Vitest: modelo hedónico, migración de datos, parseo del server
+npm run lint    # tsc --noEmit
+```
+
+## Producción (Firebase App Hosting / Cloud Run)
+
+```bash
+npm run build && npm start
+```
+
+Un solo servicio: Express sirve la SPA desde `dist/` y las rutas `/api`.
+Secretos en Google Secret Manager:
+
+```bash
+firebase apphosting:secrets:set GEMINI_API_KEY
+firebase apphosting:secrets:set API_TOKEN
+```
+
+`apphosting.yaml` fija `maxInstances: 1` porque el inbox de capturas vive en
+el filesystem local de la instancia.
+
+## Datos
+
+- La regla del esquema: **los datos guardan números** (`price`, `sqm`); el
+  formato se aplica solo al renderizar ([src/types.ts](src/types.ts),
+  [src/utils/format.ts](src/utils/format.ts)).
+- Los estudios se guardan en localStorage del navegador vía
+  [src/store.ts](src/store.ts), que migra automáticamente datos con el
+  esquema legacy (strings formateados).
+- La metodología del modelo hedónico está en `docs/` y en los comentarios de
+  [src/utils/hedonic.ts](src/utils/hedonic.ts).

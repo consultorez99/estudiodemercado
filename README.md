@@ -67,9 +67,12 @@ el filesystem local de la instancia.
   el Admin SDK. En dev local sin credenciales se usa `data/studies.json`
   (forzable con `STUDIES_BACKEND=firestore|file`). Al abrir el Archive, el
   historial que viviera en localStorage se migra al servidor una sola vez.
-- **Mesa de trabajo activa** (inventario en edición): localStorage vía
-  [src/store.ts](src/store.ts), que migra automáticamente datos con el
-  esquema legacy (strings formateados). Guarda en el Archive para
-  persistencia durable.
+- **Mesa de trabajo activa** (inventario en edición): localStorage es la
+  copia inmediata (la app no se bloquea por red) y se sincroniza en
+  background con `/api/workset/:key` ([server/workset.ts](server/workset.ts))
+  — al arrancar gana la copia más reciente (last-write-wins por timestamp) y
+  cada edición hace push con debounce, así el mismo borrador continúa en
+  otro dispositivo. [src/store.ts](src/store.ts) también migra
+  automáticamente datos con el esquema legacy (strings formateados).
 - La metodología del modelo hedónico está en `docs/` y en los comentarios de
   [src/utils/hedonic.ts](src/utils/hedonic.ts).

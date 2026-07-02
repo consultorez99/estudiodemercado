@@ -4,6 +4,7 @@
 // guardados antes del refactor siguen funcionando sin intervención.
 
 import type { MarketData, Property, PropertyStatus, SavedStudy } from './types';
+import { apiFetch } from './api';
 
 export const MARKET_KEY = 'real_estate_market_data';
 export const RENTAL_KEY = 'rental_data';
@@ -61,10 +62,89 @@ export function loadMarketData(key: string = MARKET_KEY): MarketData | null {
 
 export function saveMarketData(data: MarketData, key: string = MARKET_KEY): void {
   localStorage.setItem(key, JSON.stringify(data));
+  localStorage.setItem(updatedAtKey(key), new Date().toISOString());
+  schedulePush(key);
 }
 
 export function clearMarketData(key: string = MARKET_KEY): void {
   localStorage.removeItem(key);
+  localStorage.setItem(updatedAtKey(key), new Date().toISOString());
+  // Empuja el estado vacío para que otro dispositivo no resucite el borrador.
+  schedulePush(key);
+}
+
+// --- Sincronización del workset entre dispositivos ---------------------------
+// localStorage es la copia inmediata (la app nunca se bloquea por red); el
+// servidor guarda un espejo con timestamp en /api/workset/:key. Al arrancar
+// gana el más reciente (last-write-wins); cada edición hace push con debounce.
+
+const REMOTE_KEYS: Record<string, 'market' | 'rental'> = {
+  [MARKET_KEY]: 'market',
+  [RENTAL_KEY]: 'rental',
+};
+
+const updatedAtKey = (key: string) => `${key}__updatedAt`;
+
+const pushTimers: Record<string, ReturnType<typeof setTimeout>> = {};
+
+function schedulePush(key: string): void {
+  if (!REMOTE_KEYS[key]) return;
+  clearTimeout(pushTimers[key]);
+  pushTimers[key] = setTimeout(() => {
+    pushWorkset(key).catch((err) => console.warn('No se pudo sincronizar el workset:', err));
+  }, 1500);
+}
+
+export async function pushWorkset(key: string): Promise<void> {
+  const remote = REMOTE_KEYS[key];
+  if (!remote) return;
+  const data = loadMarketData(key) ?? { properties: [] };
+  const updatedAt = localStorage.getItem(updatedAtKey(key)) ?? new Date().toISOString();
+  const res = await apiFetch(`/api/workset/${remote}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ updatedAt, data }),
+  });
+  if (!res.ok) throw new Error(`PUT /api/workset/${remote} -> ${res.status}`);
+}
+
+// Sincroniza al arrancar la app. Devuelve los worksets en los que el servidor
+// era más reciente (para que App refresque su estado). Reglas:
+//   - servidor vacío + local con datos  -> sube el local
+//   - local vacío o sin timestamp       -> baja el del servidor
+//   - ambos con timestamp               -> gana el más reciente
+export async function syncWorksets(): Promise<{ market: MarketData | null; rental: MarketData | null }> {
+  const fresher: { market: MarketData | null; rental: MarketData | null } = { market: null, rental: null };
+  for (const [localKey, remoteKey] of Object.entries(REMOTE_KEYS)) {
+    try {
+      const res = await apiFetch(`/api/workset/${remoteKey}`);
+      if (!res.ok) continue;
+      const body = await res.json();
+      const hasServer = typeof body?.updatedAt === 'string' && body?.data;
+      const hasLocal = !!localStorage.getItem(localKey);
+
+      if (!hasServer) {
+        if (hasLocal) await pushWorkset(localKey);
+        continue;
+      }
+
+      const serverAt = Date.parse(body.updatedAt);
+      const localAtRaw = localStorage.getItem(updatedAtKey(localKey));
+      const localAt = localAtRaw ? Date.parse(localAtRaw) : NaN;
+
+      if (!hasLocal || !Number.isFinite(localAt) || serverAt > localAt) {
+        const migrated = migrateMarketData(body.data);
+        localStorage.setItem(localKey, JSON.stringify(migrated));
+        localStorage.setItem(updatedAtKey(localKey), body.updatedAt);
+        fresher[remoteKey] = migrated;
+      } else if (localAt > serverAt) {
+        await pushWorkset(localKey);
+      }
+    } catch {
+      // Servidor no disponible: la app sigue funcionando con la copia local.
+    }
+  }
+  return fresher;
 }
 
 export function loadHistory(): SavedStudy[] {

@@ -13,7 +13,7 @@ import Archive from './components/Archive';
 import Footer from './components/Footer';
 import AiMarketImporter from './components/AiMarketImporter';
 import { marketData as defaultMarketData } from './data';
-import { loadMarketData, clearMarketData } from './store';
+import { loadMarketData, clearMarketData, syncWorksets } from './store';
 import type { MarketData, Property } from './types';
 
 export default function App() {
@@ -29,9 +29,16 @@ export default function App() {
   });
 
   useEffect(() => {
-    // loadMarketData migra estudios guardados con el esquema legacy (strings).
+    // Pinta de inmediato con la copia local (migrando el esquema legacy)...
     const saved = loadMarketData();
     if (saved) setAppData(saved);
+    // ...y sincroniza en background con el servidor: si otro dispositivo
+    // dejó un borrador más reciente, se adopta aquí.
+    (async () => {
+      const fresher = await syncWorksets();
+      if (fresher.market) setAppData(fresher.market);
+      if (fresher.rental) window.dispatchEvent(new Event('rental_data_updated'));
+    })();
   }, []);
 
   const cleanedData = useMemo(() => {

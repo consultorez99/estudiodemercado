@@ -5,6 +5,7 @@ import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import { parseModelJson, normalizeListing, type RawListing } from './parse.ts';
 import { createStudiesStore, toStudyRecord } from './studies.ts';
+import { createWorksetStore, toWorksetRecord, WORKSET_KEYS, type WorksetKey } from './workset.ts';
 
 // Local dev: load .env.local (AI Studio convention) then .env.
 // In production (Cloud Run / AI Studio) the var is injected into process.env directly.
@@ -263,6 +264,42 @@ app.delete('/api/studies/:id', async (req, res) => {
   } catch (err) {
     console.error('Error borrando estudio:', err);
     res.status(500).json({ error: 'No se pudo borrar el estudio.' });
+  }
+});
+
+// --- Mesa de trabajo activa (workset) ----------------------------------------
+// Espejo con timestamp del borrador que vive en localStorage; el cliente
+// sincroniza al arrancar (gana el más reciente) y hace push tras cada edición.
+
+const worksets = createWorksetStore(DATA_DIR);
+
+const isWorksetKey = (k: string): k is WorksetKey => (WORKSET_KEYS as readonly string[]).includes(k);
+
+app.get('/api/workset/:key', async (req, res) => {
+  const { key } = req.params;
+  if (!isWorksetKey(key)) return res.status(400).json({ error: 'Clave de workset inválida.' });
+  try {
+    const record = await worksets.get(key);
+    res.json(record ?? { updatedAt: null, data: null });
+  } catch (err) {
+    console.error('Error leyendo workset:', err);
+    res.status(500).json({ error: 'No se pudo leer la mesa de trabajo.' });
+  }
+});
+
+app.put('/api/workset/:key', async (req, res) => {
+  const { key } = req.params;
+  if (!isWorksetKey(key)) return res.status(400).json({ error: 'Clave de workset inválida.' });
+  const record = toWorksetRecord(req.body);
+  if (!record) return res.status(400).json({ error: 'Falta el arreglo de propiedades.' });
+  try {
+    await worksets.set(key, record);
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('Error guardando workset:', err);
+    res.status(500).json({
+      error: 'No se pudo guardar la mesa de trabajo. Si es muy grande (>1 MiB), archívala en estudios.',
+    });
   }
 });
 

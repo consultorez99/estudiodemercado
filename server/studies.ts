@@ -1,13 +1,28 @@
 // Almacén de estudios de mercado con dos backends intercambiables:
 //   - Firestore (producción en App Hosting/Cloud Run, credenciales ADC)
 //   - Archivo JSON local (dev sin credenciales de Google Cloud)
-// La selección es automática (ver createStudiesStore) u forzable con
-// STUDIES_BACKEND=firestore|file.
+// La selección es automática (ver chooseBackend) o forzable con
+// DATA_BACKEND=firestore|file.
 
 import path from 'path';
 import fs from 'fs';
 import { initializeApp, getApps, applicationDefault } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
+import { getFirestore, type Firestore } from 'firebase-admin/firestore';
+
+// Selección de backend compartida por estudios y worksets.
+export function chooseBackend(): 'firestore' | 'file' {
+  const pref = process.env.DATA_BACKEND;
+  // K_SERVICE la inyecta Cloud Run; GOOGLE_APPLICATION_CREDENTIALS es ADC manual.
+  const hasCloudCreds = !!process.env.K_SERVICE || !!process.env.GOOGLE_APPLICATION_CREDENTIALS;
+  return pref === 'firestore' || (pref !== 'file' && hasCloudCreds) ? 'firestore' : 'file';
+}
+
+export function getAdminDb(): Firestore {
+  if (getApps().length === 0) {
+    initializeApp({ credential: applicationDefault() });
+  }
+  return getFirestore();
+}
 
 export interface StudyRecord {
   id: string;
@@ -70,10 +85,7 @@ export function createFileStore(dir: string): StudiesStore {
 // --- Backend Firestore (producción) ------------------------------------------
 
 export function createFirestoreStore(): StudiesStore {
-  if (getApps().length === 0) {
-    initializeApp({ credential: applicationDefault() });
-  }
-  const col = getFirestore().collection('studies');
+  const col = getAdminDb().collection('studies');
   return {
     backend: 'firestore',
     async list() {
@@ -93,12 +105,7 @@ export function createFirestoreStore(): StudiesStore {
 // --- Selección ----------------------------------------------------------------
 
 export function createStudiesStore(dataDir: string): StudiesStore {
-  const pref = process.env.STUDIES_BACKEND;
-  // K_SERVICE la inyecta Cloud Run; GOOGLE_APPLICATION_CREDENTIALS es ADC manual.
-  const hasCloudCreds = !!process.env.K_SERVICE || !!process.env.GOOGLE_APPLICATION_CREDENTIALS;
-  const useFirestore = pref === 'firestore' || (pref !== 'file' && hasCloudCreds);
-
-  if (useFirestore) {
+  if (chooseBackend() === 'firestore') {
     try {
       return createFirestoreStore();
     } catch (err) {

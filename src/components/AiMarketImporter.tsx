@@ -1,19 +1,12 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Sparkles, AlertCircle, CheckCircle2, Loader2, DownloadCloud, RefreshCw, KeyRound } from 'lucide-react';
 import { loadMarketData, saveMarketData, MARKET_KEY, RENTAL_KEY, migrateProperty } from '../store';
+import { apiFetch, API_TOKEN_KEY } from '../api';
 import type { MarketData, Property } from '../types';
-
-// fetch con el token de API (si el servidor lo exige vía API_TOKEN).
-const apiFetch = (url: string, init: RequestInit = {}) => {
-  const token = localStorage.getItem('api_token') || '';
-  const headers: Record<string, string> = { ...(init.headers as Record<string, string>) };
-  if (token) headers['X-Api-Token'] = token;
-  return fetch(url, { ...init, headers });
-};
 
 export default function AiMarketImporter({ onUpdateData }: { onUpdateData: (newData: MarketData) => void }) {
   const [inputText, setInputText] = useState('');
-  const [apiToken, setApiToken] = useState(() => localStorage.getItem('api_token') || '');
+  const [apiToken, setApiToken] = useState(() => localStorage.getItem(API_TOKEN_KEY) || '');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
@@ -76,8 +69,8 @@ export default function AiMarketImporter({ onUpdateData }: { onUpdateData: (newD
 
   const handleTokenChange = (value: string) => {
     setApiToken(value);
-    if (value.trim()) localStorage.setItem('api_token', value.trim());
-    else localStorage.removeItem('api_token');
+    if (value.trim()) localStorage.setItem(API_TOKEN_KEY, value.trim());
+    else localStorage.removeItem(API_TOKEN_KEY);
   };
 
   const refreshInbox = useCallback(async () => {

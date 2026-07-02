@@ -60,8 +60,16 @@ el filesystem local de la instancia.
 - La regla del esquema: **los datos guardan números** (`price`, `sqm`); el
   formato se aplica solo al renderizar ([src/types.ts](src/types.ts),
   [src/utils/format.ts](src/utils/format.ts)).
-- Los estudios se guardan en localStorage del navegador vía
+- **Estudios (Archive):** persisten en **Firestore** (colección `studies`,
+  base `(default)` en `us-central1`) vía los endpoints `/api/studies` del
+  servidor ([server/studies.ts](server/studies.ts)). El cliente nunca toca
+  Firestore directo — las reglas de la base están cerradas y el servidor usa
+  el Admin SDK. En dev local sin credenciales se usa `data/studies.json`
+  (forzable con `STUDIES_BACKEND=firestore|file`). Al abrir el Archive, el
+  historial que viviera en localStorage se migra al servidor una sola vez.
+- **Mesa de trabajo activa** (inventario en edición): localStorage vía
   [src/store.ts](src/store.ts), que migra automáticamente datos con el
-  esquema legacy (strings formateados).
+  esquema legacy (strings formateados). Guarda en el Archive para
+  persistencia durable.
 - La metodología del modelo hedónico está en `docs/` y en los comentarios de
   [src/utils/hedonic.ts](src/utils/hedonic.ts).

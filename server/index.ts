@@ -4,6 +4,7 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import { parseModelJson, normalizeListing, type RawListing } from './parse.ts';
+import { createStudiesStore, toStudyRecord } from './studies.ts';
 
 // Local dev: load .env.local (AI Studio convention) then .env.
 // In production (Cloud Run / AI Studio) the var is injected into process.env directly.
@@ -199,6 +200,70 @@ app.get('/api/inbox', (_req, res) => {
 app.delete('/api/inbox', (_req, res) => {
   writeInbox([]);
   res.json({ ok: true });
+});
+
+// --- Estudios (Archive) ------------------------------------------------------
+// Persistencia durable de estudios: Firestore en producción, archivo en dev.
+
+const studies = createStudiesStore(DATA_DIR);
+console.log(`Estudios: backend "${studies.backend}"`);
+
+app.get('/api/studies', async (_req, res) => {
+  try {
+    res.json({ studies: await studies.list(), backend: studies.backend });
+  } catch (err) {
+    console.error('Error listando estudios:', err);
+    res.status(500).json({ error: 'No se pudieron leer los estudios.' });
+  }
+});
+
+app.post('/api/studies', async (req, res) => {
+  const study = toStudyRecord(req.body);
+  if (!study) {
+    return res.status(400).json({ error: 'Falta el nombre o las propiedades del estudio.' });
+  }
+  try {
+    await studies.save(study);
+    res.json({ ok: true, id: study.id });
+  } catch (err) {
+    console.error('Error guardando estudio:', err);
+    res.status(500).json({
+      error: 'No se pudo guardar el estudio. Si es muy grande (>1 MiB), divídelo en estudios más chicos.',
+    });
+  }
+});
+
+// Migración única: sube en bloque los estudios que vivían en localStorage.
+app.post('/api/studies/import', async (req, res) => {
+  const incoming = req.body?.studies;
+  if (!Array.isArray(incoming)) {
+    return res.status(400).json({ error: 'Falta el arreglo de estudios.' });
+  }
+  try {
+    const existing = new Set((await studies.list()).map((s) => s.id));
+    let added = 0;
+    for (const raw of incoming) {
+      const study = toStudyRecord(raw);
+      if (!study || existing.has(study.id)) continue;
+      await studies.save(study);
+      existing.add(study.id);
+      added++;
+    }
+    res.json({ ok: true, added });
+  } catch (err) {
+    console.error('Error importando estudios:', err);
+    res.status(500).json({ error: 'No se pudieron importar los estudios.' });
+  }
+});
+
+app.delete('/api/studies/:id', async (req, res) => {
+  try {
+    await studies.remove(req.params.id);
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('Error borrando estudio:', err);
+    res.status(500).json({ error: 'No se pudo borrar el estudio.' });
+  }
 });
 
 // In production, serve the built SPA from the same service (Cloud Run model).

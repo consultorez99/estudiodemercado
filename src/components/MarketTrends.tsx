@@ -3,14 +3,30 @@ import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip 
 } from 'recharts';
 import { TrendingUp, AlertCircle } from 'lucide-react';
-import { loadHistory } from '../store';
+import { loadHistory, migrateMarketData } from '../store';
+import { apiFetch } from '../api';
 import type { SavedStudy } from '../types';
 
 export default function MarketTrends() {
   const [history, setHistory] = useState<SavedStudy[]>([]);
 
   useEffect(() => {
-    setHistory(loadHistory());
+    (async () => {
+      try {
+        const res = await apiFetch('/api/studies');
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const body = await res.json();
+        setHistory(
+          (Array.isArray(body.studies) ? body.studies : []).map((s: any) => ({
+            ...s,
+            data: migrateMarketData(s?.data),
+          })),
+        );
+      } catch {
+        // Sin servidor (p. ej. build estático), usa la copia local si existe.
+        setHistory(loadHistory());
+      }
+    })();
   }, []);
 
   const chartData = useMemo(() => {

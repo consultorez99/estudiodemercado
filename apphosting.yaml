@@ -14,6 +14,12 @@ runConfig:
 # Google Secret Manager (no en texto plano). Se crea con:
 #   firebase apphosting:secrets:set GEMINI_API_KEY
 env:
+  # Estudios del Archive en Firestore (base "(default)", us-central1).
+  # En dev local sin credenciales se usa un archivo en data/studies.json.
+  - variable: STUDIES_BACKEND
+    value: firestore
+    availability:
+      - RUNTIME
   - variable: GEMINI_API_KEY
     secret: GEMINI_API_KEY
     availability:

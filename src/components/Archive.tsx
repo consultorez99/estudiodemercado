@@ -1,26 +1,65 @@
-import { useState, useEffect } from 'react';
-import { Save, Archive as ArchiveIcon, Calendar, Building2, Trash2, Download, CheckCircle2, Printer } from 'lucide-react';
-import { loadHistory, saveHistory, saveMarketData } from '../store';
+import { useState, useEffect, useCallback } from 'react';
+import { Save, Archive as ArchiveIcon, Calendar, Building2, Trash2, Download, CheckCircle2, Printer, Loader2, AlertCircle, Cloud } from 'lucide-react';
+import { loadHistory, saveMarketData, migrateMarketData, HISTORY_KEY } from '../store';
+import { apiFetch } from '../api';
 import type { MarketData, SavedStudy } from '../types';
 
 export default function Archive({ data, onRestore }: { data: MarketData, onRestore: (data: MarketData) => void }) {
   const [history, setHistory] = useState<SavedStudy[]>([]);
   const [newStudyName, setNewStudyName] = useState('');
   const [notification, setNotification] = useState<{ show: boolean; message: string }>({ show: false, message: '' });
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [backend, setBackend] = useState('');
+
+  const refresh = useCallback(async () => {
+    const res = await apiFetch('/api/studies');
+    if (res.status === 401) throw new Error('Token de API inválido. Configúralo en AI Importer.');
+    if (!res.ok) throw new Error('No se pudieron leer los estudios del servidor.');
+    const body = await res.json();
+    setBackend(body.backend ?? '');
+    const list: SavedStudy[] = (Array.isArray(body.studies) ? body.studies : []).map((s: any) => ({
+      ...s,
+      data: migrateMarketData(s?.data),
+    }));
+    setHistory(list);
+  }, []);
 
   useEffect(() => {
-    // loadHistory migra estudios guardados con el esquema legacy (strings).
-    setHistory(loadHistory());
-  }, []);
+    (async () => {
+      setError('');
+      try {
+        // Migración única: sube al servidor los estudios que vivían en
+        // localStorage y solo entonces limpia la copia local.
+        const local = loadHistory();
+        if (local.length > 0) {
+          const res = await apiFetch('/api/studies/import', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ studies: local }),
+          });
+          if (res.ok) localStorage.removeItem(HISTORY_KEY);
+        }
+        await refresh();
+      } catch (err: any) {
+        setError(err?.message || 'No se pudo conectar con el servidor de estudios.');
+        // Sin servidor, muestra al menos la copia local (solo lectura útil).
+        setHistory(loadHistory());
+      } finally {
+        setIsLoading(false);
+      }
+    })();
+  }, [refresh]);
 
   const showNotification = (message: string) => {
     setNotification({ show: true, message });
     setTimeout(() => setNotification({ show: false, message: '' }), 3000);
   };
 
-  const handleSave = () => {
-    if (!newStudyName.trim()) return;
-    
+  const handleSave = async () => {
+    if (!newStudyName.trim() || isSaving) return;
+
     const newStudy: SavedStudy = {
       id: Date.now().toString(),
       name: newStudyName.trim(),
@@ -28,11 +67,26 @@ export default function Archive({ data, onRestore }: { data: MarketData, onResto
       data: data
     };
 
-    const updatedHistory = [newStudy, ...history];
-    setHistory(updatedHistory);
-    saveHistory(updatedHistory);
-    setNewStudyName('');
-    showNotification('Market data saved successfully.');
+    setIsSaving(true);
+    setError('');
+    try {
+      const res = await apiFetch('/api/studies', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newStudy),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || 'No se pudo guardar el estudio.');
+      }
+      await refresh();
+      setNewStudyName('');
+      showNotification('Market data saved successfully.');
+    } catch (err: any) {
+      setError(err?.message || 'No se pudo guardar el estudio.');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleRestore = (study: SavedStudy) => {
@@ -41,11 +95,16 @@ export default function Archive({ data, onRestore }: { data: MarketData, onResto
     showNotification(`Study "${study.name}" restored successfully.`);
   };
 
-  const handleDelete = (id: string) => {
-    const updatedHistory = history.filter(h => h.id !== id);
-    setHistory(updatedHistory);
-    saveHistory(updatedHistory);
-    showNotification('Study deleted from archive.');
+  const handleDelete = async (id: string) => {
+    setError('');
+    try {
+      const res = await apiFetch(`/api/studies/${id}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('No se pudo borrar el estudio.');
+      await refresh();
+      showNotification('Study deleted from archive.');
+    } catch (err: any) {
+      setError(err?.message || 'No se pudo borrar el estudio.');
+    }
   };
 
   const handleGeneratePDF = async (study: SavedStudy) => {
@@ -82,9 +141,25 @@ export default function Archive({ data, onRestore }: { data: MarketData, onResto
             <h2 className="font-headline font-bold text-3xl text-on-surface flex items-center gap-3">
               <ArchiveIcon className="text-primary" size={28} />
               Market Archive
+              {backend === 'firestore' && (
+                <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-primary bg-primary/10 px-2.5 py-1 rounded-full">
+                  <Cloud size={13} /> Firestore
+                </span>
+              )}
             </h2>
-            <p className="text-on-surface-variant mt-2">Save and restore historical market studies</p>
+            <p className="text-on-surface-variant mt-2">
+              {backend === 'firestore'
+                ? 'Estudios guardados en la nube (Firestore) — sobreviven al navegador y sincronizan entre dispositivos.'
+                : 'Save and restore historical market studies'}
+            </p>
           </div>
+
+          {error && (
+            <div className="flex items-center gap-2 text-red-700 bg-red-50 border border-red-200 p-3 rounded-xl mb-4 text-sm">
+              <AlertCircle size={18} className="shrink-0" />
+              {error}
+            </div>
+          )}
           
           <div className="flex flex-col sm:flex-row gap-4 items-end bg-stone-50 p-4 rounded-2xl border border-stone-100">
             <div className="flex-1 w-full">
@@ -102,10 +177,10 @@ export default function Archive({ data, onRestore }: { data: MarketData, onResto
             </div>
             <button
               onClick={handleSave}
-              disabled={!newStudyName.trim()}
+              disabled={!newStudyName.trim() || isSaving}
               className="w-full sm:w-auto px-6 py-2.5 bg-primary text-white rounded-xl text-sm font-bold flex items-center justify-center gap-2 hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
             >
-              <Save size={18} />
+              {isSaving ? <Loader2 size={18} className="animate-spin" /> : <Save size={18} />}
               Save Current Market Data
             </button>
           </div>
@@ -115,7 +190,12 @@ export default function Archive({ data, onRestore }: { data: MarketData, onResto
       {/* Grid */}
       <div className="flex-1 overflow-y-auto p-8">
         <div className="max-w-5xl mx-auto">
-          {history.length === 0 ? (
+          {isLoading ? (
+            <div className="text-center py-20 text-stone-400 flex items-center justify-center gap-3">
+              <Loader2 size={22} className="animate-spin" />
+              Cargando estudios…
+            </div>
+          ) : history.length === 0 ? (
             <div className="text-center py-20 bg-white rounded-2xl border border-stone-100 border-dashed">
               <ArchiveIcon size={48} className="mx-auto text-stone-300 mb-4" />
               <h3 className="text-lg font-bold text-stone-700 mb-1">No saved studies yet</h3>

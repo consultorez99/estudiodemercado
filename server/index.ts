@@ -3,7 +3,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
-import { lookupCp } from './cp-table.ts';
+import { parseModelJson, normalizeListing, type RawListing } from './parse.ts';
 
 // Local dev: load .env.local (AI Studio convention) then .env.
 // In production (Cloud Run / AI Studio) the var is injected into process.env directly.
@@ -16,7 +16,30 @@ const API_KEY = process.env.GEMINI_API_KEY;
 // (dev local), la API queda abierta. Se configura igual que GEMINI_API_KEY:
 //   firebase apphosting:secrets:set API_TOKEN
 const API_TOKEN = process.env.API_TOKEN;
-const MODEL = 'gemini-1.5-flash';
+const MODEL = 'gemini-2.5-flash';
+
+// Con responseSchema Gemini garantiza JSON válido con esta forma exacta;
+// parseModelJson queda solo como red de seguridad.
+const RESPONSE_SCHEMA = {
+  type: 'ARRAY',
+  items: {
+    type: 'OBJECT',
+    properties: {
+      project: { type: 'STRING' },
+      location: { type: 'STRING' },
+      price: { type: 'INTEGER' },
+      area: { type: 'INTEGER' },
+      bedrooms: { type: 'INTEGER', nullable: true },
+      bathrooms: { type: 'NUMBER', nullable: true },
+      parking: { type: 'INTEGER', nullable: true },
+      postalCode: { type: 'STRING', nullable: true },
+      amenities: { type: 'ARRAY', items: { type: 'STRING' } },
+      status: { type: 'STRING', enum: ['Preventa', 'Nuevo', 'Usado'] },
+      daysOnMarket: { type: 'INTEGER', nullable: true },
+    },
+    required: ['project', 'location', 'price', 'area'],
+  },
+} as const;
 
 const SYSTEM_PROMPT =
   'Eres un analista de datos. Lee descripciones de anuncios de venta en Aguascalientes y devuelve ' +
@@ -29,92 +52,6 @@ const SYSTEM_PROMPT =
   'mercado inferido por la fecha de publicación, o null si no hay dato). Usa null cuando el dato ' +
   'no esté en el texto; nunca lo inventes. Tu respuesta debe ser ÚNICAMENTE el código JSON válido.';
 
-// Canonical raw listing shape consumed by the frontend importer.
-interface RawListing {
-  project: string;
-  location: string;
-  price: number; // MXN, integer
-  area: number; // m², integer
-  bedrooms: number | null;
-  bathrooms: number | null;
-  parking: number | null;
-  postalCode: string | null;
-  amenities: string[];
-  status: 'Preventa' | 'Nuevo' | 'Usado' | null;
-  operation: 'venta' | 'renta';
-  daysOnMarket: number | null;
-  url?: string;
-}
-
-// --- Helpers ---------------------------------------------------------------
-
-const toNumber = (v: unknown): number => {
-  if (v == null) return 0;
-  const n = Number(String(v).replace(/[^0-9.]/g, ''));
-  return Number.isFinite(n) ? Math.round(n) : 0;
-};
-
-const toIntOrNull = (v: unknown): number | null => {
-  if (v == null || v === '') return null;
-  const n = Number(String(v).replace(/[^0-9.]/g, ''));
-  return Number.isFinite(n) ? Math.round(n) : null;
-};
-
-// Como toIntOrNull pero conserva decimales (baños: 2.5 es un dato real).
-const toNumOrNull = (v: unknown): number | null => {
-  if (v == null || v === '') return null;
-  const n = Number(String(v).replace(/[^0-9.]/g, ''));
-  return Number.isFinite(n) ? n : null;
-};
-
-// Tolerant parse: strips code fences and tries to recover a truncated array.
-function parseModelJson(rawText: string): any[] {
-  const cleaned = rawText.replace(/```json/gi, '').replace(/```/g, '').trim();
-  try {
-    const parsed = JSON.parse(cleaned);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    const lastBrace = cleaned.lastIndexOf('}');
-    if (lastBrace !== -1) {
-      try {
-        const parsed = JSON.parse(cleaned.substring(0, lastBrace + 1) + ']');
-        return Array.isArray(parsed) ? parsed : [];
-      } catch {
-        return [];
-      }
-    }
-    return [];
-  }
-}
-
-// Coerce a Gemini or JSON-LD item into the canonical RawListing shape.
-function normalizeListing(item: any): RawListing | null {
-  const allowed = ['Preventa', 'Nuevo', 'Usado'];
-  const status = allowed.includes(item?.status) ? item.status : null;
-  const location = String(item?.location ?? '').trim() || 'Unknown';
-  // Prefer an explicit CP (e.g. from a detail-page capture); otherwise derive
-  // it from the colonia via the editable lookup table.
-  const postalCode = item?.postalCode ? String(item.postalCode).trim() : lookupCp(location);
-  const listing: RawListing = {
-    project: String(item?.project ?? item?.name ?? '').trim() || 'N/A',
-    location,
-    price: toNumber(item?.price),
-    area: toNumber(item?.area),
-    bedrooms: toIntOrNull(item?.bedrooms),
-    bathrooms: toNumOrNull(item?.bathrooms),
-    parking: toIntOrNull(item?.parking),
-    postalCode,
-    amenities: Array.isArray(item?.amenities) ? item.amenities.filter(Boolean).map(String) : [],
-    status,
-    operation: item?.operation === 'renta' ? 'renta' : 'venta',
-    daysOnMarket: Number.isFinite(item?.daysOnMarket) ? item.daysOnMarket : null,
-    url: item?.url ? String(item.url) : undefined,
-  };
-  // Drop rows with no usable price — they pollute every average downstream.
-  if (listing.price <= 0) return null;
-  return listing;
-}
-
 // Call Gemini on a batch of raw text and return canonical listings.
 async function analyzeText(text: string): Promise<RawListing[]> {
   const response = await fetch(
@@ -125,7 +62,11 @@ async function analyzeText(text: string): Promise<RawListing[]> {
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
         contents: [{ parts: [{ text }] }],
-        generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 8192 },
+        generationConfig: {
+          responseMimeType: 'application/json',
+          responseSchema: RESPONSE_SCHEMA,
+          maxOutputTokens: 8192,
+        },
       }),
     },
   );

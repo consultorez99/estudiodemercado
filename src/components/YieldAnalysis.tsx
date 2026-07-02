@@ -5,6 +5,8 @@ import {
 } from 'recharts';
 import ProformaPanel from './ProformaPanel';
 import MarketLiquidity from './MarketLiquidity';
+import { loadMarketData } from '../store';
+import type { MarketData, Property } from '../types';
 
 interface SubjectProperty {
   name: string;
@@ -18,8 +20,8 @@ interface SubjectProperty {
   numberOfUnits?: number;
 }
 
-export default function YieldAnalysis({ data }: { data?: any }) {
-  const [localData, setLocalData] = useState<any>(data);
+export default function YieldAnalysis({ data }: { data?: MarketData }) {
+  const [localData, setLocalData] = useState<MarketData | undefined>(data);
   const [subjectInput, setSubjectInput] = useState({ 
     name: '', area: '', totalPrice: '', location: '', lat: '', lng: '',
     constructionCostPerSqm: '', targetMargin: '', numberOfUnits: ''
@@ -28,14 +30,8 @@ export default function YieldAnalysis({ data }: { data?: any }) {
 
   useEffect(() => {
     if (!data) {
-      const savedData = localStorage.getItem('real_estate_market_data');
-      if (savedData) {
-        try {
-          setLocalData(JSON.parse(savedData));
-        } catch (e) {
-          console.error("Failed to parse saved market data", e);
-        }
-      }
+      const saved = loadMarketData();
+      if (saved) setLocalData(saved);
     } else {
       setLocalData(data);
     }
@@ -64,10 +60,7 @@ export default function YieldAnalysis({ data }: { data?: any }) {
     }
   }, []);
 
-  const properties = localData?.properties || [];
-
-  const parsePrice = (priceStr: string) => Number(priceStr.replace(/[^0-9.-]+/g, ""));
-  const parseSqm = (sqmStr: string) => Number(sqmStr.replace(/[^0-9.-]+/g, ""));
+  const properties: Property[] = localData?.properties || [];
 
   const cleanLocationName = (loc: string) => {
     if (!loc) return '';
@@ -80,11 +73,9 @@ export default function YieldAnalysis({ data }: { data?: any }) {
   const barData = useMemo(() => {
     const locationStats: Record<string, { totalPricePerSqm: number; count: number }> = {};
 
-    properties.forEach((p: any) => {
-      const price = parsePrice(p.price);
-      const sqm = parseSqm(p.sqm);
-      if (sqm > 0) {
-        const pricePerSqm = price / sqm;
+    properties.forEach((p) => {
+      if (p.sqm > 0) {
+        const pricePerSqm = p.price / p.sqm;
         const cleanLoc = cleanLocationName(p.location);
         if (!locationStats[cleanLoc]) {
           locationStats[cleanLoc] = { totalPricePerSqm: 0, count: 0 };
@@ -111,10 +102,9 @@ export default function YieldAnalysis({ data }: { data?: any }) {
   }, [properties, subjectProperty]);
 
   const scatterData = useMemo(() => {
-    const data = properties.map((p: any) => {
-      const area = parseSqm(p.sqm);
-      const price = parsePrice(p.price);
-      const pricePerSqm = area > 0 ? price / area : 0;
+    const data = properties.map((p) => {
+      const area = p.sqm;
+      const pricePerSqm = area > 0 ? p.price / area : 0;
       return {
         name: p.project,
         area: area,
@@ -162,10 +152,10 @@ export default function YieldAnalysis({ data }: { data?: any }) {
     let premiumWithoutPriceSqmSum = 0;
     let premiumWithoutCount = 0;
 
-    properties.forEach((p: any) => {
-      const price = parsePrice(p.price);
-      const sqm = parseSqm(p.sqm);
-      
+    properties.forEach((p) => {
+      const price = p.price;
+      const sqm = p.sqm;
+
       totalPrice += price;
 
       if (price < 3500000) entryLevelCount++;

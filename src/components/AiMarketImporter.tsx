@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Sparkles, AlertCircle, CheckCircle2, Loader2, DownloadCloud, RefreshCw, KeyRound } from 'lucide-react';
+import { loadMarketData, saveMarketData, MARKET_KEY, RENTAL_KEY, migrateProperty } from '../store';
+import type { MarketData, Property } from '../types';
 
 // fetch con el token de API (si el servidor lo exige vía API_TOKEN).
 const apiFetch = (url: string, init: RequestInit = {}) => {
@@ -9,7 +11,7 @@ const apiFetch = (url: string, init: RequestInit = {}) => {
   return fetch(url, { ...init, headers });
 };
 
-export default function AiMarketImporter({ onUpdateData }: { onUpdateData: (newData: any) => void }) {
+export default function AiMarketImporter({ onUpdateData }: { onUpdateData: (newData: MarketData) => void }) {
   const [inputText, setInputText] = useState('');
   const [apiToken, setApiToken] = useState(() => localStorage.getItem('api_token') || '');
   const [error, setError] = useState('');
@@ -21,50 +23,19 @@ export default function AiMarketImporter({ onUpdateData }: { onUpdateData: (newD
   const [processedChunks, setProcessedChunks] = useState(0);
   const [totalChunks, setTotalChunks] = useState(0);
 
-  // Map a canonical raw listing to the display shape used across the app.
-  const toDisplay = (item: any) => {
-    let statusColor = 'bg-primary/10 text-primary';
-    if (item.status === 'Preventa') statusColor = 'bg-purple-100 text-purple-700';
-    if (item.status === 'Nuevo') statusColor = 'bg-blue-100 text-blue-700';
-    if (item.status === 'Usado') statusColor = 'bg-orange-100 text-orange-700';
+  // Map a canonical raw listing (server shape: numeric price, `area`) to the
+  // app's Property schema. Numbers stay numbers; the UI formats on render.
+  const toProperty = (item: any): Property =>
+    migrateProperty({ ...item, sqm: item.area ?? item.sqm, project: item.project || 'Private Listing' });
 
-    return {
-      project: item.project || 'Private Listing',
-      location: item.location || 'Unknown',
-      price: new Intl.NumberFormat('es-MX', {
-        style: 'currency',
-        currency: 'MXN',
-        maximumFractionDigits: 0,
-      }).format(item.price || 0),
-      sqm: `${item.area || 0} m²`,
-      bedrooms: item.bedrooms ?? null,
-      bathrooms: item.bathrooms ?? null,
-      parking: item.parking ?? null,
-      postalCode: item.postalCode ?? null,
-      amenities: item.amenities || [],
-      status: item.status || 'Usado',
-      statusColor,
-      operation: item.operation === 'renta' ? 'renta' : 'venta',
-      daysOnMarket: item.daysOnMarket ?? null,
-      url: item.url || undefined,
-    };
-  };
+  // Dedupe + merge a batch of properties into a localStorage store.
+  const mergeIntoStore = (storageKey: string, rows: Property[]): { added: number; dupes: number; data: MarketData } => {
+    const existing = loadMarketData(storageKey)?.properties ?? [];
 
-  // Dedupe + merge a batch of display rows into a localStorage store.
-  const mergeIntoStore = (storageKey: string, rows: any[]): { added: number; dupes: number; data: { properties: any[] } } => {
-    let existing: any[] = [];
-    const raw = localStorage.getItem(storageKey);
-    if (raw) {
-      try {
-        const parsed = JSON.parse(raw);
-        if (parsed && Array.isArray(parsed.properties)) existing = parsed.properties;
-      } catch (e) {
-        console.error(`Error parsing ${storageKey}`, e);
-      }
-    }
-
-    // URL is the strong identity key; fall back to area+price when absent.
-    const fingerprint = (p: any) => (p.url ? `url:${p.url}` : `${p.sqm}-${p.price}`);
+    // URL is the strong identity key. The fallback includes project+location so
+    // two distinct units with the same area+price (common in towers) survive.
+    const fingerprint = (p: Property) =>
+      p.url ? `url:${p.url}` : `${p.project}|${p.location}|${p.sqm}|${p.price}`;
     const seen = new Set(existing.map(fingerprint));
 
     let dupes = 0;
@@ -78,10 +49,10 @@ export default function AiMarketImporter({ onUpdateData }: { onUpdateData: (newD
       return true;
     });
 
-    const startId = existing.length > 0 ? Math.max(...existing.map((p: any) => p.id || 0)) : 0;
+    const startId = existing.length > 0 ? Math.max(...existing.map((p) => p.id || 0)) : 0;
     const withIds = unique.map((p, idx) => ({ ...p, id: startId + idx + 1 }));
     const data = { properties: [...existing, ...withIds] };
-    localStorage.setItem(storageKey, JSON.stringify(data));
+    saveMarketData(data, storageKey);
     return { added: withIds.length, dupes, data };
   };
 
@@ -89,12 +60,12 @@ export default function AiMarketImporter({ onUpdateData }: { onUpdateData: (newD
   // lands in its own store. Only the sale store drives the main views.
   const persistRawData = useCallback(
     (allRawData: any[]): { addedVenta: number; addedRenta: number; dupes: number } => {
-      const rows = allRawData.map(toDisplay);
+      const rows = allRawData.map(toProperty);
       const venta = rows.filter((p) => p.operation !== 'renta');
       const renta = rows.filter((p) => p.operation === 'renta');
 
-      const v = mergeIntoStore('real_estate_market_data', venta);
-      const r = mergeIntoStore('rental_data', renta);
+      const v = mergeIntoStore(MARKET_KEY, venta);
+      const r = mergeIntoStore(RENTAL_KEY, renta);
 
       if (v.added > 0) onUpdateData(v.data);
       window.dispatchEvent(new Event('rental_data_updated'));

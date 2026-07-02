@@ -1,11 +1,11 @@
 import { useState, useMemo, useEffect } from 'react';
 import { Search, ChevronUp, ChevronDown, Pencil, Trash2, Check, X, Eraser } from 'lucide-react';
+import { loadMarketData, saveMarketData } from '../store';
+import { formatPrice, formatSqm } from '../utils/format';
+import type { MarketData, Property } from '../types';
 
-const formatPrice = (num: number) =>
-  new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 }).format(num);
-
-export default function Inventory({ data, onUpdateData }: { data?: any; onUpdateData?: (data: any) => void }) {
-  const [localData, setLocalData] = useState<any>(data);
+export default function Inventory({ data, onUpdateData }: { data?: MarketData; onUpdateData?: (data: MarketData) => void }) {
+  const [localData, setLocalData] = useState<MarketData | undefined>(data);
   const [searchTerm, setSearchTerm] = useState('');
   const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' } | null>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -15,23 +15,22 @@ export default function Inventory({ data, onUpdateData }: { data?: any; onUpdate
 
   useEffect(() => {
     if (!data) {
-      const savedData = localStorage.getItem('real_estate_market_data');
-      if (savedData) {
-        try { setLocalData(JSON.parse(savedData)); } catch (e) { console.error(e); }
-      }
+      const saved = loadMarketData();
+      if (saved) setLocalData(saved);
     } else {
       setLocalData(data);
     }
   }, [data]);
 
-  const persist = (updated: any) => {
+  const persist = (updated: MarketData) => {
     setLocalData(updated);
-    localStorage.setItem('real_estate_market_data', JSON.stringify(updated));
+    saveMarketData(updated);
     onUpdateData?.(updated);
   };
 
   const handleDelete = (id: number) => {
-    const updated = { ...localData, properties: localData.properties.filter((p: any) => p.id !== id) };
+    if (!localData) return;
+    const updated = { ...localData, properties: localData.properties.filter((p) => p.id !== id) };
     persist(updated);
     setConfirmDeleteId(null);
   };
@@ -41,15 +40,15 @@ export default function Inventory({ data, onUpdateData }: { data?: any; onUpdate
     setConfirmClearAll(false);
   };
 
-  const handleEditStart = (property: any) => {
+  const handleEditStart = (property: Property) => {
     setEditingId(property.id);
     setConfirmDeleteId(null);
     setEditForm({
       project: property.project,
       location: property.location,
       postalCode: property.postalCode ?? '',
-      price: property.priceNum,
-      sqm: property.sqmNum,
+      price: property.price,
+      sqm: property.sqm,
       bedrooms: property.bedrooms ?? '',
       bathrooms: property.bathrooms ?? '',
       parking: property.parking ?? '',
@@ -58,16 +57,17 @@ export default function Inventory({ data, onUpdateData }: { data?: any; onUpdate
   };
 
   const handleEditSave = (id: number) => {
+    if (!localData) return;
     const updated = {
       ...localData,
-      properties: localData.properties.map((p: any) =>
+      properties: localData.properties.map((p) =>
         p.id !== id ? p : {
           ...p,
           project: editForm.project,
           location: editForm.location,
           postalCode: editForm.postalCode || null,
-          price: formatPrice(Number(editForm.price)),
-          sqm: `${editForm.sqm} m²`,
+          price: Number(editForm.price) || 0,
+          sqm: Number(editForm.sqm) || 0,
           bedrooms: editForm.bedrooms !== '' ? Number(editForm.bedrooms) : null,
           bathrooms: editForm.bathrooms !== '' ? Number(editForm.bathrooms) : null,
           parking: editForm.parking !== '' ? Number(editForm.parking) : null,
@@ -82,16 +82,15 @@ export default function Inventory({ data, onUpdateData }: { data?: any; onUpdate
   const properties = localData?.properties || [];
 
   const processedData = useMemo(() => {
-    return properties.map((p: any) => {
-      const priceNum = Number(p.price.replace(/[^0-9.-]+/g, ''));
-      const sqmNum = Number(p.sqm.replace(/[^0-9.-]+/g, ''));
-      return { ...p, priceNum, sqmNum, pricePerSqmNum: sqmNum > 0 ? priceNum / sqmNum : 0 };
-    });
+    return properties.map((p) => ({
+      ...p,
+      pricePerSqmNum: p.sqm > 0 ? p.price / p.sqm : 0,
+    }));
   }, [properties]);
 
   const filteredData = useMemo(() => {
     const term = searchTerm.toLowerCase();
-    return processedData.filter((p: any) =>
+    return processedData.filter((p) =>
       p.project.toLowerCase().includes(term) || p.location.toLowerCase().includes(term)
     );
   }, [processedData, searchTerm]);
@@ -99,8 +98,10 @@ export default function Inventory({ data, onUpdateData }: { data?: any; onUpdate
   const sortedData = useMemo(() => {
     if (!sortConfig) return filteredData;
     return [...filteredData].sort((a, b) => {
-      if (a[sortConfig.key] < b[sortConfig.key]) return sortConfig.direction === 'asc' ? -1 : 1;
-      if (a[sortConfig.key] > b[sortConfig.key]) return sortConfig.direction === 'asc' ? 1 : -1;
+      const av = (a as any)[sortConfig.key];
+      const bv = (b as any)[sortConfig.key];
+      if (av < bv) return sortConfig.direction === 'asc' ? -1 : 1;
+      if (av > bv) return sortConfig.direction === 'asc' ? 1 : -1;
       return 0;
     });
   }, [filteredData, sortConfig]);
@@ -112,9 +113,6 @@ export default function Inventory({ data, onUpdateData }: { data?: any; onUpdate
         : { key, direction: 'asc' }
     );
   };
-
-  const formatCurrency = (value: number) =>
-    new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 }).format(value);
 
   const SortableHeader = ({ label, sortKey }: { label: string; sortKey: string }) => {
     const isActive = sortConfig?.key === sortKey;
@@ -182,8 +180,8 @@ export default function Inventory({ data, onUpdateData }: { data?: any; onUpdate
                 <th className="py-4 px-4 font-bold text-xs uppercase tracking-widest text-stone-400 text-left">Proyecto</th>
                 <th className="py-4 px-4 font-bold text-xs uppercase tracking-widest text-stone-400 text-left">Ubicación</th>
                 <SortableHeader label="CP" sortKey="postalCode" />
-                <SortableHeader label="Precio Total" sortKey="priceNum" />
-                <SortableHeader label="Área (m²)" sortKey="sqmNum" />
+                <SortableHeader label="Precio Total" sortKey="price" />
+                <SortableHeader label="Área (m²)" sortKey="sqm" />
                 <SortableHeader label="Rec" sortKey="bedrooms" />
                 <SortableHeader label="Baños" sortKey="bathrooms" />
                 <SortableHeader label="Estac" sortKey="parking" />
@@ -193,7 +191,7 @@ export default function Inventory({ data, onUpdateData }: { data?: any; onUpdate
               </tr>
             </thead>
             <tbody>
-              {sortedData.map((property: any, index: number) => {
+              {sortedData.map((property, index) => {
                 const isEditing = editingId === property.id;
                 const isConfirmingDelete = confirmDeleteId === property.id;
 
@@ -225,12 +223,12 @@ export default function Inventory({ data, onUpdateData }: { data?: any; onUpdate
                     <td className="py-4 px-4"><span className="font-bold text-on-surface">{property.project}</span></td>
                     <td className="py-4 px-4"><span className="text-sm text-stone-600">{property.location}</span></td>
                     <td className="py-4 px-4"><span className="text-sm text-stone-600">{property.postalCode ?? '—'}</span></td>
-                    <td className="py-4 px-4"><span className="font-semibold text-primary">{property.price}</span></td>
-                    <td className="py-4 px-4"><span className="text-sm text-stone-600">{property.sqm}</span></td>
+                    <td className="py-4 px-4"><span className="font-semibold text-primary">{formatPrice(property.price)}</span></td>
+                    <td className="py-4 px-4"><span className="text-sm text-stone-600">{formatSqm(property.sqm)}</span></td>
                     <td className="py-4 px-4"><span className="text-sm text-stone-600">{property.bedrooms ?? '—'}</span></td>
                     <td className="py-4 px-4"><span className="text-sm text-stone-600">{property.bathrooms ?? '—'}</span></td>
                     <td className="py-4 px-4"><span className="text-sm text-stone-600">{property.parking ?? '—'}</span></td>
-                    <td className="py-4 px-4"><span className="text-sm font-semibold text-stone-700">{formatCurrency(property.pricePerSqmNum)}</span></td>
+                    <td className="py-4 px-4"><span className="text-sm font-semibold text-stone-700">{formatPrice(property.pricePerSqmNum)}</span></td>
                     <td className="py-4 px-4">
                       <div className="flex flex-wrap gap-1.5">
                         {property.amenities.slice(0, 3).map((amenity: string, i: number) => (

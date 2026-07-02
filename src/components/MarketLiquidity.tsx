@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { Clock, AlertTriangle } from 'lucide-react';
+import type { Property } from '../types';
 
 const median = (nums: number[]): number => {
   if (nums.length === 0) return 0;
@@ -16,10 +17,10 @@ const cleanLocation = (loc: string) =>
 
 const STAGNANT_DAYS = 180;
 
-export default function MarketLiquidity({ properties }: { properties: any[] }) {
+export default function MarketLiquidity({ properties }: { properties: Property[] }) {
   const stats = useMemo(() => {
     const withDom = (properties || [])
-      .map((p: any) => ({ dom: typeof p.daysOnMarket === 'number' ? p.daysOnMarket : null, location: p.location }))
+      .map((p) => ({ dom: typeof p.daysOnMarket === 'number' ? p.daysOnMarket : null, location: p.location }))
       .filter((p): p is { dom: number; location: string } => p.dom != null && p.dom >= 0);
 
     if (withDom.length === 0) return null;

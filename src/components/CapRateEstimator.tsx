@@ -1,8 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Percent, AlertCircle, TrendingUp } from 'lucide-react';
-
-const parsePrice = (s: string) => Number((s || '').replace(/[^0-9.-]+/g, ''));
-const parseSqm = (s: string) => Number((s || '').replace(/[^0-9.-]+/g, ''));
+import { loadMarketData, RENTAL_KEY } from '../store';
+import type { MarketData, Property } from '../types';
 
 const cleanLocation = (loc: string) =>
   (loc || '').replace(/,\s*Aguascalientes/gi, '').replace(/Fraccionamiento\s+/gi, '').trim();
@@ -15,11 +14,11 @@ const median = (nums: number[]): number => {
 };
 
 // Build a map zone -> median price/m² from a list of listings.
-function pricePerSqmByZone(properties: any[]): Map<string, { values: number[]; count: number }> {
+function pricePerSqmByZone(properties: Property[]): Map<string, { values: number[]; count: number }> {
   const map = new Map<string, { values: number[]; count: number }>();
-  (properties || []).forEach((p: any) => {
-    const price = parsePrice(p.price);
-    const sqm = parseSqm(p.sqm);
+  (properties || []).forEach((p) => {
+    const price = p.price;
+    const sqm = p.sqm;
     if (price > 0 && sqm > 0) {
       const zone = cleanLocation(p.location) || 'Sin zona';
       const entry = map.get(zone) ?? { values: [], count: 0 };
@@ -33,22 +32,12 @@ function pricePerSqmByZone(properties: any[]): Map<string, { values: number[]; c
 
 const DEFAULTS = { expenseRatio: '25', vacancy: '5' };
 
-export default function CapRateEstimator({ data }: { data: any }) {
-  const [rentalData, setRentalData] = useState<any[]>([]);
+export default function CapRateEstimator({ data }: { data: MarketData }) {
+  const [rentalData, setRentalData] = useState<Property[]>([]);
   const [assumptions, setAssumptions] = useState(DEFAULTS);
 
   const loadRental = () => {
-    const raw = localStorage.getItem('rental_data');
-    if (raw) {
-      try {
-        const parsed = JSON.parse(raw);
-        setRentalData(Array.isArray(parsed.properties) ? parsed.properties : []);
-      } catch {
-        setRentalData([]);
-      }
-    } else {
-      setRentalData([]);
-    }
+    setRentalData(loadMarketData(RENTAL_KEY)?.properties ?? []);
   };
 
   useEffect(() => {

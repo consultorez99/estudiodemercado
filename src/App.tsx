@@ -13,10 +13,12 @@ import Archive from './components/Archive';
 import Footer from './components/Footer';
 import AiMarketImporter from './components/AiMarketImporter';
 import { marketData as defaultMarketData } from './data';
+import { loadMarketData, clearMarketData } from './store';
+import type { MarketData, Property } from './types';
 
 export default function App() {
   const [currentView, setCurrentView] = useState('dashboard');
-  const [appData, setAppData] = useState(defaultMarketData);
+  const [appData, setAppData] = useState<MarketData>(defaultMarketData);
   const [isOutliersExcluded, setIsOutliersExcluded] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const componentRef = useRef<HTMLDivElement>(null);
@@ -27,29 +29,20 @@ export default function App() {
   });
 
   useEffect(() => {
-    const savedData = localStorage.getItem('real_estate_market_data');
-    if (savedData) {
-      try {
-        setAppData(JSON.parse(savedData));
-      } catch (e) {
-        console.error("Failed to parse saved market data", e);
-      }
-    }
+    // loadMarketData migra estudios guardados con el esquema legacy (strings).
+    const saved = loadMarketData();
+    if (saved) setAppData(saved);
   }, []);
 
   const cleanedData = useMemo(() => {
     if (!isOutliersExcluded || !appData || !appData.properties) return appData;
 
-    const pricePerSqmOf = (p: any) => {
-      const price = Number(p.price.replace(/[^0-9.-]+/g, ""));
-      const sqm = Number(p.sqm.replace(/[^0-9.-]+/g, ""));
-      return sqm > 0 ? price / sqm : 0;
-    };
+    const pricePerSqmOf = (p: Property) => (p.sqm > 0 ? p.price / p.sqm : 0);
 
     // Only listings with a valid price/m² participate in the percentile cut.
     // Listings without area (0 m²) are kept untouched so we don't lose inventory.
-    const withSqm = appData.properties.filter((p: any) => pricePerSqmOf(p) > 0);
-    const withoutSqm = appData.properties.filter((p: any) => pricePerSqmOf(p) <= 0);
+    const withSqm = appData.properties.filter((p) => pricePerSqmOf(p) > 0);
+    const withoutSqm = appData.properties.filter((p) => pricePerSqmOf(p) <= 0);
 
     const sorted = [...withSqm].sort((a, b) => pricePerSqmOf(a) - pricePerSqmOf(b));
 
@@ -66,7 +59,7 @@ export default function App() {
 
   const handleClearData = () => {
     setAppData({ properties: [] });
-    localStorage.removeItem('real_estate_market_data');
+    clearMarketData();
     setCurrentView('import');
   };
 

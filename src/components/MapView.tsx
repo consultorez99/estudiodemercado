@@ -3,9 +3,10 @@ import { MapContainer, TileLayer, CircleMarker, Tooltip, useMap } from 'react-le
 import { Layers } from 'lucide-react';
 import 'leaflet/dist/leaflet.css';
 import { getCoordinates } from '../utils/geo';
+import { formatPrice, formatSqm } from '../utils/format';
+import type { MarketData } from '../types';
 
-const getMarkerColor = (priceStr: string) => {
-  const price = Number(priceStr.replace(/[^0-9.-]+/g, ""));
+const getMarkerColor = (price: number) => {
   if (price < 3500000) return '#10b981'; // emerald-500
   if (price < 5500000) return '#f59e0b'; // amber-500
   return '#ef4444'; // red-500
@@ -22,12 +23,12 @@ function FitBounds({ points }: { points: [number, number][] }) {
   return null;
 }
 
-export default function MapView({ data }: { data: any }) {
+export default function MapView({ data }: { data: MarketData }) {
   const [mapType, setMapType] = useState('map');
-  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [hoveredId, setHoveredId] = useState<number | null>(null);
 
   const propertiesWithCoords = useMemo(() => {
-    return data.properties.map((p: any) => ({
+    return data.properties.map((p) => ({
       ...p,
       coords: getCoordinates(p.location, p.id)
     }));
@@ -45,15 +46,9 @@ export default function MapView({ data }: { data: any }) {
           <p className="text-sm text-on-surface-variant mt-1">{propertiesWithCoords.length} properties found</p>
         </div>
         <div className="p-4 space-y-4">
-          {propertiesWithCoords.map((p: any) => {
-            const priceNum = Number(p.price.replace(/[^0-9.-]+/g, ""));
-            const sqmNum = Number(p.sqm.replace(/[^0-9.-]+/g, ""));
-            const pricePerSqm = sqmNum > 0 ? priceNum / sqmNum : 0;
-            const formattedPricePerSqm = new Intl.NumberFormat('es-MX', { 
-              style: 'currency', 
-              currency: 'MXN', 
-              maximumFractionDigits: 0 
-            }).format(pricePerSqm);
+          {propertiesWithCoords.map((p) => {
+            const pricePerSqm = p.sqm > 0 ? p.price / p.sqm : 0;
+            const formattedPricePerSqm = formatPrice(pricePerSqm);
 
             return (
               <div 
@@ -72,10 +67,10 @@ export default function MapView({ data }: { data: any }) {
                 <div className="flex justify-between items-end pt-3 border-t border-stone-100">
                   <div>
                     <p className="text-[10px] uppercase tracking-wider font-bold text-stone-400 mb-0.5">Total Price</p>
-                    <p className="font-bold text-primary text-lg leading-none">{p.price}</p>
+                    <p className="font-bold text-primary text-lg leading-none">{formatPrice(p.price)}</p>
                   </div>
                   <div className="text-right">
-                    <p className="text-[10px] uppercase tracking-wider font-bold text-stone-400 mb-0.5">{p.sqm}</p>
+                    <p className="text-[10px] uppercase tracking-wider font-bold text-stone-400 mb-0.5">{formatSqm(p.sqm)}</p>
                     <p className="text-sm font-semibold text-stone-700 leading-none">{formattedPricePerSqm}/m²</p>
                   </div>
                 </div>
@@ -105,7 +100,7 @@ export default function MapView({ data }: { data: any }) {
             attribution={mapType === 'satellite' ? '&copy; Esri' : '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}
             url={mapType === 'satellite' ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}' : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'}
           />
-          {propertiesWithCoords.map((property: any) => {
+          {propertiesWithCoords.map((property) => {
             const color = getMarkerColor(property.price);
             const isHovered = hoveredId === property.id;
             
@@ -125,13 +120,13 @@ export default function MapView({ data }: { data: any }) {
                   <div className="font-sans">
                     <p className="font-bold text-sm m-0">{property.project}</p>
                     <p className="text-xs text-stone-500 m-0">{property.location}</p>
-                    <p className="font-bold text-primary mt-1 mb-0">{property.price}</p>
+                    <p className="font-bold text-primary mt-1 mb-0">{formatPrice(property.price)}</p>
                   </div>
                 </Tooltip>
               </CircleMarker>
             );
           })}
-          <FitBounds points={propertiesWithCoords.map((p: any) => p.coords)} />
+          <FitBounds points={propertiesWithCoords.map((p) => p.coords)} />
         </MapContainer>
       </div>
     </div>

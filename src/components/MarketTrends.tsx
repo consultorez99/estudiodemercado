@@ -3,30 +3,15 @@ import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip 
 } from 'recharts';
 import { TrendingUp, AlertCircle } from 'lucide-react';
-
-interface SavedStudy {
-  id: string;
-  name: string;
-  date: string;
-  data: any;
-}
+import { loadHistory } from '../store';
+import type { SavedStudy } from '../types';
 
 export default function MarketTrends() {
   const [history, setHistory] = useState<SavedStudy[]>([]);
 
   useEffect(() => {
-    const savedHistory = localStorage.getItem('archivist_history');
-    if (savedHistory) {
-      try {
-        setHistory(JSON.parse(savedHistory));
-      } catch (e) {
-        console.error("Failed to parse history", e);
-      }
-    }
+    setHistory(loadHistory());
   }, []);
-
-  const parsePrice = (priceStr: string) => Number(priceStr.replace(/[^0-9.-]+/g, ""));
-  const parseSqm = (sqmStr: string) => Number(sqmStr.replace(/[^0-9.-]+/g, ""));
 
   const chartData = useMemo(() => {
     if (history.length === 0) return [];
@@ -39,11 +24,9 @@ export default function MarketTrends() {
       let totalPricePerSqm = 0;
       let validCount = 0;
 
-      properties.forEach((p: any) => {
-        const price = parsePrice(p.price);
-        const sqm = parseSqm(p.sqm);
-        if (sqm > 0 && price > 0) {
-          totalPricePerSqm += (price / sqm);
+      properties.forEach((p) => {
+        if (p.sqm > 0 && p.price > 0) {
+          totalPricePerSqm += (p.price / p.sqm);
           validCount++;
         }
       });

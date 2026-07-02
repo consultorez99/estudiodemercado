@@ -4,6 +4,7 @@ import {
   predict, contributions, calibrate, DEMO_MODEL, NUMERIC_FEATURES,
   type HedonicModel, type NumericFeature, type PropertyFeatures, type TrainingRow,
 } from '../utils/hedonic';
+import type { MarketData, Property } from '../types';
 
 const FEATURE_META: Record<NumericFeature, { label: string; unit: string; placeholder: string }> = {
   area: { label: 'Área construida', unit: 'm²', placeholder: '120' },
@@ -61,11 +62,11 @@ const EXAMPLE_CSV = `area,edad,pisos,banos,lote,anio,colonia,precio
 130,8,2,2,180,7,Lomas del Campestre,3850000
 110,3,1,2,150,7,Bosques del Prado,3600000`;
 
-function inventoryToTrainingRows(properties: any[]): TrainingRow[] {
+function inventoryToTrainingRows(properties: Property[]): TrainingRow[] {
   return properties
     .map((p) => ({
-      precio: Number((p.price ?? '').replace(/[^0-9.-]+/g, '')),
-      area:   Number((p.sqm   ?? '').replace(/[^0-9.-]+/g, '')),
+      precio: p.price,
+      area:   p.sqm,
       banos:  p.bathrooms ?? 0,
       pisos:  0,
       edad:   0,
@@ -77,7 +78,7 @@ function inventoryToTrainingRows(properties: any[]): TrainingRow[] {
     .filter((r) => r.precio > 0 && r.area > 0);
 }
 
-export default function HedonicValuation({ data }: { data?: any }) {
+export default function HedonicValuation({ data }: { data?: MarketData }) {
   const inventoryRows: TrainingRow[] = useMemo(
     () => inventoryToTrainingRows(data?.properties ?? []),
     [data],

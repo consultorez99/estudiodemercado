@@ -1,27 +1,16 @@
 import { useState, useEffect } from 'react';
 import { Save, Archive as ArchiveIcon, Calendar, Building2, Trash2, Download, CheckCircle2, Printer } from 'lucide-react';
+import { loadHistory, saveHistory, saveMarketData } from '../store';
+import type { MarketData, SavedStudy } from '../types';
 
-interface SavedStudy {
-  id: string;
-  name: string;
-  date: string;
-  data: any;
-}
-
-export default function Archive({ data, onRestore }: { data: any, onRestore: (data: any) => void }) {
+export default function Archive({ data, onRestore }: { data: MarketData, onRestore: (data: MarketData) => void }) {
   const [history, setHistory] = useState<SavedStudy[]>([]);
   const [newStudyName, setNewStudyName] = useState('');
   const [notification, setNotification] = useState<{ show: boolean; message: string }>({ show: false, message: '' });
 
   useEffect(() => {
-    const savedHistory = localStorage.getItem('archivist_history');
-    if (savedHistory) {
-      try {
-        setHistory(JSON.parse(savedHistory));
-      } catch (e) {
-        console.error("Failed to parse history", e);
-      }
-    }
+    // loadHistory migra estudios guardados con el esquema legacy (strings).
+    setHistory(loadHistory());
   }, []);
 
   const showNotification = (message: string) => {
@@ -41,13 +30,13 @@ export default function Archive({ data, onRestore }: { data: any, onRestore: (da
 
     const updatedHistory = [newStudy, ...history];
     setHistory(updatedHistory);
-    localStorage.setItem('archivist_history', JSON.stringify(updatedHistory));
+    saveHistory(updatedHistory);
     setNewStudyName('');
     showNotification('Market data saved successfully.');
   };
 
   const handleRestore = (study: SavedStudy) => {
-    localStorage.setItem('real_estate_market_data', JSON.stringify(study.data));
+    saveMarketData(study.data);
     onRestore(study.data);
     showNotification(`Study "${study.name}" restored successfully.`);
   };
@@ -55,7 +44,7 @@ export default function Archive({ data, onRestore }: { data: any, onRestore: (da
   const handleDelete = (id: string) => {
     const updatedHistory = history.filter(h => h.id !== id);
     setHistory(updatedHistory);
-    localStorage.setItem('archivist_history', JSON.stringify(updatedHistory));
+    saveHistory(updatedHistory);
     showNotification('Study deleted from archive.');
   };
 

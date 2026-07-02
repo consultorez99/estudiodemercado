@@ -1,10 +1,11 @@
 import { LayoutDashboard, Map, Building2, TrendingUp, Archive, HelpCircle, LogOut, Sparkles, FileText, Printer, X, Trash2, AlertTriangle, LineChart, Percent, Calculator } from 'lucide-react';
 import { useState } from 'react';
+import type { MarketData, Property } from '../types';
 
 interface SidebarProps {
   currentView: string;
   onViewChange: (view: string) => void;
-  data: any;
+  data: MarketData;
   onPrint?: () => void;
   isOpen?: boolean;
   onClose?: () => void;
@@ -25,10 +26,10 @@ export default function Sidebar({ currentView, onViewChange, data, onPrint, isOp
       
       const headers = ['ID', 'Proyecto', 'Ubicación', 'Precio_Total', 'Area_m2', 'Recamaras', 'Banos', 'Estacionamientos', 'CP', 'Precio_por_m2', 'Amenidades'];
       
-      const rows = properties.map((p: any) => {
-        const priceNum = Number(p.price.replace(/[^0-9.-]+/g, ""));
-        const sqmNum = Number(p.sqm.replace(/[^0-9.-]+/g, ""));
-        
+      const rows = properties.map((p: Property) => {
+        const priceNum = p.price;
+        const sqmNum = p.sqm;
+
         const pricePerSqm = sqmNum > 0 ? priceNum / sqmNum : 0;
         const formattedPricePerSqm = new Intl.NumberFormat('es-MX', {
           style: 'currency',

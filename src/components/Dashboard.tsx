@@ -3,6 +3,8 @@ import { Layers, Filter, ArrowRight, Waves, Dumbbell, Car, Sun, Shield, TreePine
 import { MapContainer, TileLayer, CircleMarker, Tooltip } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import { getCoordinates } from '../utils/geo';
+import { formatPrice, formatSqm, statusColor } from '../utils/format';
+import type { MarketData, Property } from '../types';
 
 const getAmenityIcon = (name: string, index: number) => {
   const props = { size: 20, className: "text-stone-400" };
@@ -47,7 +49,7 @@ const getHeatmapColor = (pricePerSqm: number) => {
   return '#0d9488'; // Value Market (Teal-600)
 };
 
-export default function Dashboard({ data, onNavigate }: { data: any, onNavigate: (view: string) => void }) {
+export default function Dashboard({ data, onNavigate }: { data: MarketData, onNavigate: (view: string) => void }) {
   const [mapType, setMapType] = useState('map');
   const [isHeatmapActive, setIsHeatmapActive] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
@@ -78,26 +80,25 @@ export default function Dashboard({ data, onNavigate }: { data: any, onNavigate:
 
   // Dynamic KPI Calculations
   const propertiesWithCoords = useMemo(() => {
-    return data.properties.map((p: any) => ({
+    return data.properties.map((p) => ({
       ...p,
       coords: getCoordinates(p.location, p.id)
     }));
   }, [data.properties]);
 
   const uniqueLocations = useMemo(() => {
-    const locations = new Set(propertiesWithCoords.map((p: any) => p.location));
+    const locations = new Set(propertiesWithCoords.map((p) => p.location));
     return ['All', ...Array.from(locations)] as string[];
   }, [propertiesWithCoords]);
 
   const filteredData = useMemo(() => {
-    return propertiesWithCoords.filter((p: any) => {
-      const priceNum = Number(p.price.replace(/[^0-9.-]+/g, ""));
+    return propertiesWithCoords.filter((p) => {
       const matchesLocation = selectedLocation === 'All' || p.location === selectedLocation;
-      
+
       let matchesPrice = true;
       if (maxPrice !== 'All') {
         const limit = Number(maxPrice);
-        matchesPrice = priceNum <= limit;
+        matchesPrice = p.price <= limit;
       }
 
       const matchesStage = projectStage === 'Todos' || p.status === projectStage;
@@ -106,16 +107,13 @@ export default function Dashboard({ data, onNavigate }: { data: any, onNavigate:
       return matchesLocation && matchesPrice && matchesStage && matchesStagnant;
     });
   }, [propertiesWithCoords, selectedLocation, maxPrice, projectStage, hideStagnant]);
-  
-  const parsePrice = (priceStr: string) => Number(priceStr.replace(/[^0-9.-]+/g, ""));
-  const parseSqm = (sqmStr: string) => Number(sqmStr.replace(/[^0-9.-]+/g, ""));
 
   let totalPrice = 0;
   let totalSqm = 0;
 
-  filteredData.forEach((p: any) => {
-    totalPrice += parsePrice(p.price);
-    totalSqm += parseSqm(p.sqm);
+  filteredData.forEach((p) => {
+    totalPrice += p.price;
+    totalSqm += p.sqm;
   });
 
   const avgTicketNum = filteredData.length > 0 ? totalPrice / filteredData.length : 0;
@@ -253,10 +251,8 @@ export default function Dashboard({ data, onNavigate }: { data: any, onNavigate:
               attribution={mapType === 'satellite' ? '&copy; Esri' : '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}
               url={mapType === 'satellite' ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}' : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'}
             />
-            {filteredData.map((property: any) => {
-              const price = parsePrice(property.price);
-              const sqm = parseSqm(property.sqm);
-              const pricePerSqm = sqm > 0 ? price / sqm : 0;
+            {filteredData.map((property) => {
+              const pricePerSqm = property.sqm > 0 ? property.price / property.sqm : 0;
               
               const color = isHeatmapActive ? getHeatmapColor(pricePerSqm) : '#044e45';
               const radius = isHeatmapActive ? 12 : 8;
@@ -276,10 +272,10 @@ export default function Dashboard({ data, onNavigate }: { data: any, onNavigate:
                     <div className="font-sans">
                       <p className="font-bold text-sm m-0">{property.project}</p>
                       <p className="text-xs text-stone-500 m-0">{property.location}</p>
-                      <p className="font-bold text-primary mt-1 mb-0">{property.price}</p>
+                      <p className="font-bold text-primary mt-1 mb-0">{formatPrice(property.price)}</p>
                       {isHeatmapActive && (
                         <p className="text-xs font-bold text-stone-500 mt-1 mb-0">
-                          {new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 }).format(pricePerSqm)}/m²
+                          {formatPrice(pricePerSqm)}/m²
                         </p>
                       )}
                     </div>
@@ -348,12 +344,12 @@ export default function Dashboard({ data, onNavigate }: { data: any, onNavigate:
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100">
-              {filteredData.slice(0, 5).map((property: any) => (
+              {filteredData.slice(0, 5).map((property) => (
                 <tr key={property.id} className="hover:bg-surface-bright transition-colors">
                   <td className="px-6 py-5 font-headline font-bold text-on-surface">{property.project}</td>
                   <td className="px-6 py-5 text-sm font-medium text-stone-500">{property.location}</td>
-                  <td className="px-6 py-5 font-headline font-extrabold text-primary">{property.price}</td>
-                  <td className="px-6 py-5 text-sm text-stone-600">{property.sqm}</td>
+                  <td className="px-6 py-5 font-headline font-extrabold text-primary">{formatPrice(property.price)}</td>
+                  <td className="px-6 py-5 text-sm text-stone-600">{formatSqm(property.sqm)}</td>
                   <td className="px-6 py-5">
                     <div className="flex flex-wrap gap-1.5">
                       {property.amenities.map((amenity: string, idx: number) => (
@@ -364,7 +360,7 @@ export default function Dashboard({ data, onNavigate }: { data: any, onNavigate:
                     </div>
                   </td>
                   <td className="px-6 py-5">
-                    <span className={`px-2 py-1 text-[10px] font-bold rounded uppercase ${property.statusColor}`}>
+                    <span className={`px-2 py-1 text-[10px] font-bold rounded uppercase ${statusColor(property.status)}`}>
                       {property.status}
                     </span>
                   </td>

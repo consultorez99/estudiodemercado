@@ -37,10 +37,15 @@ describe('migrateProperty', () => {
       status: 'Preventa',
       operation: 'renta',
       daysOnMarket: 45,
+      importedAt: '2026-07-02T12:00:00.000Z',
       url: 'https://x.mx/1',
     };
     const p = migrateProperty(modern);
     expect(p).toEqual(modern);
+  });
+
+  it('los datos previos sin fecha de importación quedan con null', () => {
+    expect(migrateProperty({ price: 1 }).importedAt).toBeNull();
   });
 
   it('rellena defaults ante datos incompletos o corruptos', () => {

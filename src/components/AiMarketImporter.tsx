@@ -43,7 +43,8 @@ export default function AiMarketImporter({ onUpdateData }: { onUpdateData: (newD
     });
 
     const startId = existing.length > 0 ? Math.max(...existing.map((p) => p.id || 0)) : 0;
-    const withIds = unique.map((p, idx) => ({ ...p, id: startId + idx + 1 }));
+    const importedAt = new Date().toISOString();
+    const withIds = unique.map((p, idx) => ({ ...p, id: startId + idx + 1, importedAt: p.importedAt ?? importedAt }));
     const data = { properties: [...existing, ...withIds] };
     saveMarketData(data, storageKey);
     return { added: withIds.length, dupes, data };

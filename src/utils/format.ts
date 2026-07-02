@@ -21,6 +21,13 @@ export const formatCompactPrice = (n: number): string =>
     maximumFractionDigits: 1,
   }).format(n || 0);
 
+export const formatShortDate = (iso: string | null | undefined): string => {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return new Intl.DateTimeFormat('es-MX', { day: '2-digit', month: 'short', year: '2-digit' }).format(d);
+};
+
 // Clase de badge derivada del status; antes se persistía dentro de los datos.
 export const statusColor = (status?: PropertyStatus | string): string => {
   switch (status) {

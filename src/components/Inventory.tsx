@@ -1,17 +1,21 @@
 import { useState, useMemo, useEffect } from 'react';
-import { Search, ChevronUp, ChevronDown, Pencil, Trash2, Check, X, Eraser } from 'lucide-react';
+import { Search, ChevronUp, ChevronDown, Pencil, Trash2, Check, X, Eraser, Filter } from 'lucide-react';
 import { loadMarketData, saveMarketData } from '../store';
-import { formatPrice, formatSqm } from '../utils/format';
+import { formatPrice, formatSqm, formatShortDate } from '../utils/format';
 import type { MarketData, Property } from '../types';
 
 export default function Inventory({ data, onUpdateData }: { data?: MarketData; onUpdateData?: (data: MarketData) => void }) {
   const [localData, setLocalData] = useState<MarketData | undefined>(data);
   const [searchTerm, setSearchTerm] = useState('');
+  const [filterStatus, setFilterStatus] = useState('Todos');
+  const [filterLocation, setFilterLocation] = useState('Todas');
   const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' } | null>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editForm, setEditForm] = useState<any>({});
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
 
   useEffect(() => {
     if (!data) {
@@ -88,23 +92,55 @@ export default function Inventory({ data, onUpdateData }: { data?: MarketData; o
     }));
   }, [properties]);
 
+  const uniqueLocations = useMemo(
+    () => Array.from(new Set<string>(properties.map((p) => p.location))).sort((a, b) => a.localeCompare(b)),
+    [properties],
+  );
+
   const filteredData = useMemo(() => {
     const term = searchTerm.toLowerCase();
     return processedData.filter((p) =>
-      p.project.toLowerCase().includes(term) || p.location.toLowerCase().includes(term)
+      (p.project.toLowerCase().includes(term) || p.location.toLowerCase().includes(term)) &&
+      (filterStatus === 'Todos' || p.status === filterStatus) &&
+      (filterLocation === 'Todas' || p.location === filterLocation)
     );
-  }, [processedData, searchTerm]);
+  }, [processedData, searchTerm, filterStatus, filterLocation]);
 
   const sortedData = useMemo(() => {
     if (!sortConfig) return filteredData;
     return [...filteredData].sort((a, b) => {
-      const av = (a as any)[sortConfig.key];
-      const bv = (b as any)[sortConfig.key];
+      const av = (a as any)[sortConfig.key] ?? '';
+      const bv = (b as any)[sortConfig.key] ?? '';
       if (av < bv) return sortConfig.direction === 'asc' ? -1 : 1;
       if (av > bv) return sortConfig.direction === 'asc' ? 1 : -1;
       return 0;
     });
   }, [filteredData, sortConfig]);
+
+  // --- Selección múltiple ---
+  const allFilteredSelected = filteredData.length > 0 && filteredData.every((p) => selected.has(p.id));
+
+  const toggleSelect = (id: number) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+    setConfirmBulkDelete(false);
+  };
+
+  const toggleSelectAll = () => {
+    setSelected(allFilteredSelected ? new Set() : new Set(filteredData.map((p) => p.id)));
+    setConfirmBulkDelete(false);
+  };
+
+  const handleBulkDelete = () => {
+    if (!localData) return;
+    persist({ ...localData, properties: localData.properties.filter((p) => !selected.has(p.id)) });
+    setSelected(new Set());
+    setConfirmBulkDelete(false);
+  };
 
   const requestSort = (key: string) => {
     setSortConfig(prev =>
@@ -139,8 +175,8 @@ export default function Inventory({ data, onUpdateData }: { data?: MarketData; o
             <h2 className="font-headline font-bold text-3xl text-on-surface">Inventory Control</h2>
             <p className="text-on-surface-variant mt-2">Master property database and metrics</p>
           </div>
-          <div className="flex items-center gap-3">
-            <div className="relative w-full md:w-72">
+          <div className="flex items-center gap-3 flex-wrap">
+            <div className="relative w-full md:w-64">
               <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
                 <Search size={18} className="text-stone-400" />
               </div>
@@ -152,6 +188,48 @@ export default function Inventory({ data, onUpdateData }: { data?: MarketData; o
                 className="w-full pl-10 pr-4 py-2.5 bg-white border border-stone-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all"
               />
             </div>
+            <div className="flex items-center gap-2">
+              <Filter size={15} className="text-stone-400 shrink-0" />
+              <select
+                value={filterStatus}
+                onChange={(e) => setFilterStatus(e.target.value)}
+                className="bg-white border border-stone-200 rounded-xl px-3 py-2.5 text-sm text-stone-600 focus:outline-none focus:ring-2 focus:ring-primary/20"
+                title="Filtrar por etapa"
+              >
+                <option value="Todos">Etapa: Todas</option>
+                <option value="Preventa">Preventa</option>
+                <option value="Nuevo">Nuevo</option>
+                <option value="Usado">Usado</option>
+              </select>
+              <select
+                value={filterLocation}
+                onChange={(e) => setFilterLocation(e.target.value)}
+                className="bg-white border border-stone-200 rounded-xl px-3 py-2.5 text-sm text-stone-600 focus:outline-none focus:ring-2 focus:ring-primary/20 max-w-48"
+                title="Filtrar por zona"
+              >
+                <option value="Todas">Zona: Todas</option>
+                {uniqueLocations.map((loc) => (
+                  <option key={loc} value={loc}>{loc}</option>
+                ))}
+              </select>
+            </div>
+            {selected.size > 0 && (
+              confirmBulkDelete ? (
+                <div className="flex items-center gap-2 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
+                  <span className="text-sm text-red-700 font-medium whitespace-nowrap">¿Borrar {selected.size}?</span>
+                  <button onClick={handleBulkDelete} className="p-1 rounded bg-red-100 text-red-700 hover:bg-red-200 transition-colors" title="Confirmar"><Check size={14} /></button>
+                  <button onClick={() => setConfirmBulkDelete(false)} className="p-1 rounded bg-stone-100 text-stone-500 hover:bg-stone-200 transition-colors" title="Cancelar"><X size={14} /></button>
+                </div>
+              ) : (
+                <button
+                  onClick={() => setConfirmBulkDelete(true)}
+                  className="flex items-center gap-2 px-4 py-2.5 bg-red-600 text-white rounded-xl text-sm font-bold hover:bg-red-700 transition-colors whitespace-nowrap"
+                >
+                  <Trash2 size={15} />
+                  Borrar seleccionados ({selected.size})
+                </button>
+              )
+            )}
             {confirmClearAll ? (
               <div className="flex items-center gap-2 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
                 <span className="text-sm text-red-700 font-medium whitespace-nowrap">¿Borrar todo?</span>
@@ -173,10 +251,20 @@ export default function Inventory({ data, onUpdateData }: { data?: MarketData; o
       </div>
 
       <div className="flex-1 overflow-auto px-8 pb-8">
-        <div className="min-w-[1100px] bg-white rounded-2xl shadow-sm border border-stone-100 overflow-hidden">
+        <div className="min-w-[1280px] bg-white rounded-2xl shadow-sm border border-stone-100 overflow-hidden">
           <table className="w-full border-collapse">
             <thead>
               <tr className="border-b border-stone-100 bg-white">
+                <th className="py-4 pl-4 pr-2 text-left w-10">
+                  <input
+                    type="checkbox"
+                    checked={allFilteredSelected}
+                    onChange={toggleSelectAll}
+                    className="w-4 h-4 rounded border-stone-300 text-primary focus:ring-primary/30 cursor-pointer"
+                    title={allFilteredSelected ? 'Deseleccionar todo' : 'Seleccionar todo lo filtrado'}
+                  />
+                </th>
+                <th className="py-4 px-2 font-bold text-xs uppercase tracking-widest text-stone-400 text-left w-10">#</th>
                 <th className="py-4 px-4 font-bold text-xs uppercase tracking-widest text-stone-400 text-left">Proyecto</th>
                 <th className="py-4 px-4 font-bold text-xs uppercase tracking-widest text-stone-400 text-left">Ubicación</th>
                 <SortableHeader label="CP" sortKey="postalCode" />
@@ -186,6 +274,7 @@ export default function Inventory({ data, onUpdateData }: { data?: MarketData; o
                 <SortableHeader label="Baños" sortKey="bathrooms" />
                 <SortableHeader label="Estac" sortKey="parking" />
                 <SortableHeader label="Precio/m²" sortKey="pricePerSqmNum" />
+                <SortableHeader label="Importado" sortKey="importedAt" />
                 <th className="py-4 px-4 font-bold text-xs uppercase tracking-widest text-stone-400 text-left">Amenidades</th>
                 <th className="py-4 px-4 font-bold text-xs uppercase tracking-widest text-stone-400 text-center">Acciones</th>
               </tr>
@@ -198,6 +287,8 @@ export default function Inventory({ data, onUpdateData }: { data?: MarketData; o
                 if (isEditing) {
                   return (
                     <tr key={property.id} className="bg-amber-50 border-y border-amber-200">
+                      <td className="py-2 pl-4 pr-2"></td>
+                      <td className="py-2 px-2 text-sm text-stone-400">{index + 1}</td>
                       <td className="py-2 px-4"><input className={inputCls} value={editForm.project} onChange={e => setEditForm((f: any) => ({ ...f, project: e.target.value }))} /></td>
                       <td className="py-2 px-4"><input className={inputCls} value={editForm.location} onChange={e => setEditForm((f: any) => ({ ...f, location: e.target.value }))} /></td>
                       <td className="py-2 px-4"><input className={inputCls + ' w-20'} value={editForm.postalCode} onChange={e => setEditForm((f: any) => ({ ...f, postalCode: e.target.value }))} /></td>
@@ -207,6 +298,7 @@ export default function Inventory({ data, onUpdateData }: { data?: MarketData; o
                       <td className="py-2 px-4"><input className={inputCls + ' w-14'} type="number" value={editForm.bathrooms} onChange={e => setEditForm((f: any) => ({ ...f, bathrooms: e.target.value }))} /></td>
                       <td className="py-2 px-4"><input className={inputCls + ' w-14'} type="number" value={editForm.parking} onChange={e => setEditForm((f: any) => ({ ...f, parking: e.target.value }))} /></td>
                       <td className="py-2 px-4 text-sm text-stone-400">auto</td>
+                      <td className="py-2 px-4 text-sm text-stone-400">{formatShortDate(property.importedAt)}</td>
                       <td className="py-2 px-4"><input className={inputCls} placeholder="amenidad1, amenidad2" value={editForm.amenities} onChange={e => setEditForm((f: any) => ({ ...f, amenities: e.target.value }))} /></td>
                       <td className="py-2 px-4">
                         <div className="flex items-center justify-center gap-2">
@@ -218,8 +310,19 @@ export default function Inventory({ data, onUpdateData }: { data?: MarketData; o
                   );
                 }
 
+                const isSelected = selected.has(property.id);
+
                 return (
-                  <tr key={property.id} className={`transition-colors hover:bg-stone-100/50 ${index % 2 === 0 ? 'bg-white' : 'bg-stone-50/30'}`}>
+                  <tr key={property.id} className={`transition-colors hover:bg-stone-100/50 ${isSelected ? 'bg-primary/5' : index % 2 === 0 ? 'bg-white' : 'bg-stone-50/30'}`}>
+                    <td className="py-4 pl-4 pr-2">
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => toggleSelect(property.id)}
+                        className="w-4 h-4 rounded border-stone-300 text-primary focus:ring-primary/30 cursor-pointer"
+                      />
+                    </td>
+                    <td className="py-4 px-2"><span className="text-sm text-stone-400 tabular-nums">{index + 1}</span></td>
                     <td className="py-4 px-4"><span className="font-bold text-on-surface">{property.project}</span></td>
                     <td className="py-4 px-4"><span className="text-sm text-stone-600">{property.location}</span></td>
                     <td className="py-4 px-4"><span className="text-sm text-stone-600">{property.postalCode ?? '—'}</span></td>
@@ -229,6 +332,7 @@ export default function Inventory({ data, onUpdateData }: { data?: MarketData; o
                     <td className="py-4 px-4"><span className="text-sm text-stone-600">{property.bathrooms ?? '—'}</span></td>
                     <td className="py-4 px-4"><span className="text-sm text-stone-600">{property.parking ?? '—'}</span></td>
                     <td className="py-4 px-4"><span className="text-sm font-semibold text-stone-700">{formatPrice(property.pricePerSqmNum)}</span></td>
+                    <td className="py-4 px-4"><span className="text-sm text-stone-600 whitespace-nowrap">{formatShortDate(property.importedAt)}</span></td>
                     <td className="py-4 px-4">
                       <div className="flex flex-wrap gap-1.5">
                         {property.amenities.slice(0, 3).map((amenity: string, i: number) => (
@@ -258,7 +362,7 @@ export default function Inventory({ data, onUpdateData }: { data?: MarketData; o
               })}
               {sortedData.length === 0 && (
                 <tr>
-                  <td colSpan={11} className="py-12 text-center text-stone-400">No properties found matching your search.</td>
+                  <td colSpan={14} className="py-12 text-center text-stone-400">No properties found matching your search.</td>
                 </tr>
               )}
             </tbody>

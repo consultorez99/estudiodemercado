@@ -40,6 +40,7 @@ export function migrateProperty(raw: any, fallbackId = 0): Property {
     status: STATUSES.includes(raw?.status) ? raw.status : 'Usado',
     operation: raw?.operation === 'renta' ? 'renta' : 'venta',
     daysOnMarket: typeof raw?.daysOnMarket === 'number' ? raw.daysOnMarket : null,
+    importedAt: typeof raw?.importedAt === 'string' ? raw.importedAt : null,
     url: raw?.url ? String(raw.url) : undefined,
   };
 }

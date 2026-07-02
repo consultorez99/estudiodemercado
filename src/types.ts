@@ -18,6 +18,7 @@ export interface Property {
   status: PropertyStatus;
   operation: Operation;
   daysOnMarket: number | null;
+  importedAt: string | null; // ISO — cuándo entró el dato a la app (null en datos previos)
   url?: string;
 }
 

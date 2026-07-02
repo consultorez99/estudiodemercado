@@ -1,8 +1,17 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Sparkles, AlertCircle, CheckCircle2, Loader2, DownloadCloud, RefreshCw } from 'lucide-react';
+import { Sparkles, AlertCircle, CheckCircle2, Loader2, DownloadCloud, RefreshCw, KeyRound } from 'lucide-react';
+
+// fetch con el token de API (si el servidor lo exige vía API_TOKEN).
+const apiFetch = (url: string, init: RequestInit = {}) => {
+  const token = localStorage.getItem('api_token') || '';
+  const headers: Record<string, string> = { ...(init.headers as Record<string, string>) };
+  if (token) headers['X-Api-Token'] = token;
+  return fetch(url, { ...init, headers });
+};
 
 export default function AiMarketImporter({ onUpdateData }: { onUpdateData: (newData: any) => void }) {
   const [inputText, setInputText] = useState('');
+  const [apiToken, setApiToken] = useState(() => localStorage.getItem('api_token') || '');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
@@ -94,9 +103,15 @@ export default function AiMarketImporter({ onUpdateData }: { onUpdateData: (newD
     [onUpdateData],
   );
 
+  const handleTokenChange = (value: string) => {
+    setApiToken(value);
+    if (value.trim()) localStorage.setItem('api_token', value.trim());
+    else localStorage.removeItem('api_token');
+  };
+
   const refreshInbox = useCallback(async () => {
     try {
-      const res = await fetch('/api/inbox');
+      const res = await apiFetch('/api/inbox');
       if (!res.ok) return;
       const { properties } = await res.json();
       setInboxCount(Array.isArray(properties) ? properties.length : 0);
@@ -138,7 +153,7 @@ export default function AiMarketImporter({ onUpdateData }: { onUpdateData: (newD
         if (i > 0) await sleep(1000);
 
         try {
-          const response = await fetch('/api/analyze', {
+          const response = await apiFetch('/api/analyze', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ text: chunk }),
@@ -184,7 +199,8 @@ export default function AiMarketImporter({ onUpdateData }: { onUpdateData: (newD
     setSuccess('');
     setIsImporting(true);
     try {
-      const res = await fetch('/api/inbox');
+      const res = await apiFetch('/api/inbox');
+      if (res.status === 401) throw new Error('Token de API inválido o ausente. Configúralo abajo.');
       if (!res.ok) throw new Error('No se pudo leer el inbox del servidor.');
       const { properties } = await res.json();
 
@@ -195,7 +211,7 @@ export default function AiMarketImporter({ onUpdateData }: { onUpdateData: (newD
       }
 
       const { addedVenta, addedRenta, dupes } = persistRawData(properties);
-      await fetch('/api/inbox', { method: 'DELETE' });
+      await apiFetch('/api/inbox', { method: 'DELETE' });
       setInboxCount(0);
       const rentaMsg = addedRenta > 0 ? ` ${addedRenta} de renta.` : '';
       setSuccess(`Capturas importadas: ${addedVenta} de venta.${rentaMsg} ${dupes} duplicados descartados.`);
@@ -278,7 +294,18 @@ export default function AiMarketImporter({ onUpdateData }: { onUpdateData: (newD
           </div>
         )}
 
-        <div className="flex justify-end pt-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pt-4">
+          <div className="flex items-center gap-2 flex-1 max-w-sm">
+            <KeyRound size={16} className="text-on-surface-variant shrink-0" />
+            <input
+              type="password"
+              value={apiToken}
+              onChange={(e) => handleTokenChange(e.target.value)}
+              placeholder="Token de API (si el servidor lo exige)"
+              className="w-full px-3 py-2 bg-surface rounded-lg border border-outline-variant focus:border-primary focus:ring-1 focus:ring-primary outline-none text-xs text-on-surface"
+              autoComplete="off"
+            />
+          </div>
           <button
             onClick={handleAnalyze}
             disabled={!inputText.trim() || isProcessing}

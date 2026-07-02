@@ -12,15 +12,22 @@ dotenv.config({ path: ['.env.local', '.env'] });
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const API_KEY = process.env.GEMINI_API_KEY;
+// Token compartido para proteger /api en producción. Si no está definido
+// (dev local), la API queda abierta. Se configura igual que GEMINI_API_KEY:
+//   firebase apphosting:secrets:set API_TOKEN
+const API_TOKEN = process.env.API_TOKEN;
 const MODEL = 'gemini-1.5-flash';
 
 const SYSTEM_PROMPT =
   'Eres un analista de datos. Lee descripciones de anuncios de venta en Aguascalientes y devuelve ' +
-  'estrictamente un arreglo JSON. Extrae: "project" (nombre), "location" (texto), "price" (número ' +
-  'entero en MXN), "area" (número entero), "amenities" (arreglo de strings), "status" (Clasifica ' +
+  'estrictamente un arreglo JSON. Extrae por anuncio: "project" (nombre), "location" (texto), ' +
+  '"price" (número entero en MXN), "area" (número entero, m² construidos), "bedrooms" (número ' +
+  'entero de recámaras, o null), "bathrooms" (número de baños, admite medios como 2.5, o null), ' +
+  '"parking" (número entero de cajones de estacionamiento, o null), "postalCode" (código postal ' +
+  'de 5 dígitos si aparece, o null), "amenities" (arreglo de strings), "status" (Clasifica ' +
   'estrictamente como "Preventa", "Nuevo" o "Usado"), "daysOnMarket" (número entero de días en el ' +
-  'mercado inferido por la fecha de publicación, o null si no hay dato). Tu respuesta debe ser ' +
-  'ÚNICAMENTE el código JSON válido.';
+  'mercado inferido por la fecha de publicación, o null si no hay dato). Usa null cuando el dato ' +
+  'no esté en el texto; nunca lo inventes. Tu respuesta debe ser ÚNICAMENTE el código JSON válido.';
 
 // Canonical raw listing shape consumed by the frontend importer.
 interface RawListing {
@@ -51,6 +58,13 @@ const toIntOrNull = (v: unknown): number | null => {
   if (v == null || v === '') return null;
   const n = Number(String(v).replace(/[^0-9.]/g, ''));
   return Number.isFinite(n) ? Math.round(n) : null;
+};
+
+// Como toIntOrNull pero conserva decimales (baños: 2.5 es un dato real).
+const toNumOrNull = (v: unknown): number | null => {
+  if (v == null || v === '') return null;
+  const n = Number(String(v).replace(/[^0-9.]/g, ''));
+  return Number.isFinite(n) ? n : null;
 };
 
 // Tolerant parse: strips code fences and tries to recover a truncated array.
@@ -87,7 +101,7 @@ function normalizeListing(item: any): RawListing | null {
     price: toNumber(item?.price),
     area: toNumber(item?.area),
     bedrooms: toIntOrNull(item?.bedrooms),
-    bathrooms: toIntOrNull(item?.bathrooms),
+    bathrooms: toNumOrNull(item?.bathrooms),
     parking: toIntOrNull(item?.parking),
     postalCode,
     amenities: Array.isArray(item?.amenities) ? item.amenities.filter(Boolean).map(String) : [],
@@ -160,11 +174,15 @@ const app = express();
 app.use(express.json({ limit: '4mb' }));
 
 // Allow Chrome extensions and the SPA to call the API from any origin.
+// When API_TOKEN is set, every /api request must traer el header X-Api-Token.
 app.use('/api', (req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Api-Token');
   if (req.method === 'OPTIONS') return res.sendStatus(204);
+  if (API_TOKEN && req.get('X-Api-Token') !== API_TOKEN) {
+    return res.status(401).json({ error: 'Token de API inválido o ausente. Configúralo en la app y la extensión.' });
+  }
   next();
 });
 
@@ -254,5 +272,8 @@ app.listen(PORT, () => {
   console.log(`Archivist AI server escuchando en :${PORT}`);
   if (!API_KEY) {
     console.warn('Advertencia: GEMINI_API_KEY no está definida. /api/analyze y rawText responderán 500.');
+  }
+  if (!API_TOKEN) {
+    console.warn('Advertencia: API_TOKEN no está definido. La API queda abierta (solo recomendable en dev local).');
   }
 });

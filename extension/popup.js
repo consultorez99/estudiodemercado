@@ -77,15 +77,19 @@ async function send() {
   setStatus('Enviando…', 'ok');
 
   const backend = ($('backend').value || DEFAULT_BACKEND).replace(/\/+$/, '');
+  const token = $('token').value.trim();
   const payload =
     captured.structured.length > 0
       ? { structured: captured.structured }
       : { rawText: captured.rawText, operation: captured.operation };
 
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) headers['X-Api-Token'] = token;
+
   try {
     const res = await fetch(`${backend}/api/ingest`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify(payload),
     });
     const data = await res.json().catch(() => ({}));
@@ -98,10 +102,14 @@ async function send() {
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
-  const stored = await chrome.storage.local.get('backendUrl');
+  const stored = await chrome.storage.local.get(['backendUrl', 'apiToken']);
   $('backend').value = stored.backendUrl || DEFAULT_BACKEND;
+  $('token').value = stored.apiToken || '';
   $('backend').addEventListener('change', () => {
     chrome.storage.local.set({ backendUrl: $('backend').value || DEFAULT_BACKEND });
+  });
+  $('token').addEventListener('change', () => {
+    chrome.storage.local.set({ apiToken: $('token').value.trim() });
   });
   $('send').addEventListener('click', send);
   $('rescan').addEventListener('click', scan);

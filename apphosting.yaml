@@ -6,7 +6,9 @@ runConfig:
   cpu: 1
   memoryMiB: 512
   minInstances: 0   # 0 = no pagas cuando nadie la usa (arranca en frío)
-  maxInstances: 2
+  # 1 instancia máx.: el inbox de capturas vive en el filesystem local, y con
+  # varias instancias cada una tendría un inbox distinto (capturas "perdidas").
+  maxInstances: 1
 
 # Variables de entorno. La clave de Gemini se guarda como SECRETO en
 # Google Secret Manager (no en texto plano). Se crea con:
@@ -14,5 +16,11 @@ runConfig:
 env:
   - variable: GEMINI_API_KEY
     secret: GEMINI_API_KEY
+    availability:
+      - RUNTIME
+  # Token compartido que protege /api (header X-Api-Token). Se crea con:
+  #   firebase apphosting:secrets:set API_TOKEN
+  - variable: API_TOKEN
+    secret: API_TOKEN
     availability:
       - RUNTIME

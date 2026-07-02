@@ -1,0 +1,25 @@
+{
+  "intercepto": 1424211.22,
+  "area_construida": 15485.42,
+  "banos": 365153.54,
+  "area_lote": 1019.57,
+  "tipo_departamento": 272617.36,
+  "ajuste_colonia": {
+    "Bosque Sereno": -1763195.34,
+    "Condominio Residencial Pulgas Pandas Norte": -2219092.41,
+    "Condominio Residencial las Plazas": -1298038.65,
+    "Condominio Santa Bárbara": -1468244.67,
+    "Fraccionamiento Las Américas": -635650.16,
+    "Los Pocitos": -331433.17,
+    "Pocitos": -1307250.19,
+    "Residencial las Plazas": 148337.59,
+    "Trojes de Alonso": -1763476.59,
+    "Otras": 0.0
+  },
+  "colonia_referencia": "Otras",
+  "n_entrenamiento": 88,
+  "r2": 0.401,
+  "rmse": 3351092.9,
+  "mnape": 22.5,
+  "fecha_calibracion": "2026-06-22"
+}

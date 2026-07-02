@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.archivist.chromebridge</string>
+
+    <!-- Mantiene corriendo el servidor del puente en localhost:9999. -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/earvinzuniga/estudio-de-mercado/scraper_ags/.venv/bin/python</string>
+        <string>/Users/earvinzuniga/estudio-de-mercado/scraper_ags/chrome_bridge.py</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/earvinzuniga/estudio-de-mercado/scraper_ags</string>
+
+    <!-- Arranca al iniciar sesión y lo reinicia si se cae. -->
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+
+    <key>StandardOutPath</key>
+    <string>/Users/earvinzuniga/estudio-de-mercado/scraper_ags/logs/bridge.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/earvinzuniga/estudio-de-mercado/scraper_ags/logs/bridge.err.log</string>
+</dict>
+</plist>

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.archivist.runsemanal</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/earvinzuniga/estudio-de-mercado/scraper_ags/run_semanal.sh</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/earvinzuniga/estudio-de-mercado/scraper_ags</string>
+
+    <!-- Lunes (Weekday=1) a las 08:00. Si la Mac estaba dormida, launchd
+         lo ejecuta al siguiente despertar (ventaja sobre cron). -->
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Weekday</key>
+        <integer>1</integer>
+        <key>Hour</key>
+        <integer>8</integer>
+        <key>Minute</key>
+        <integer>0</integer>
+    </dict>
+
+    <key>RunAtLoad</key>
+    <false/>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/usr/bin:/bin:/usr/sbin:/sbin</string>
+    </dict>
+
+    <key>StandardOutPath</key>
+    <string>/Users/earvinzuniga/estudio-de-mercado/scraper_ags/logs/launchd.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/earvinzuniga/estudio-de-mercado/scraper_ags/logs/launchd.err.log</string>
+</dict>
+</plist>

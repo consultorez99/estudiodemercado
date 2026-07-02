@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <style>
+    body { font: 13px -apple-system, system-ui, sans-serif; width: 240px; margin: 0; padding: 14px; }
+    h1 { font-size: 14px; margin: 0 0 10px; }
+    .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: #bbb; }
+    .ok { background: #2ecc71; }
+    .bad { background: #e74c3c; }
+    .muted { color: #888; font-size: 11px; margin-top: 10px; line-height: 1.4; }
+    code { background: #f2f2f2; padding: 1px 4px; border-radius: 3px; }
+  </style>
+</head>
+<body>
+  <h1>AGS Scraper Bridge</h1>
+  <div class="row"><span id="dot-server" class="dot"></span><span id="txt-server">Servidor: …</span></div>
+  <div class="row"><span id="dot-ext" class="dot"></span><span id="txt-ext">Extensión: …</span></div>
+  <div class="row"><span id="txt-pend">Pendientes: —</span></div>
+  <div class="muted">Servidor: <code>python chrome_bridge.py</code>. Mantén esta extensión cargada mientras corren los scrapers.</div>
+  <script src="popup.js"></script>
+</body>
+</html>

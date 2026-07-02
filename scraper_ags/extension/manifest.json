@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "AGS Scraper Bridge",
+  "version": "1.0.0",
+  "description": "Abre las URLs que pide chrome_bridge.py en tu navegador (IP residencial real) y devuelve el HTML renderizado, sorteando los bloqueos de Cloudflare.",
+  "permissions": ["tabs", "scripting", "alarms"],
+  "host_permissions": [
+    "http://localhost:9999/*",
+    "http://127.0.0.1:9999/*",
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "AGS Scraper Bridge",
+    "default_popup": "popup.html"
+  }
+}

@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+logs/
+.DS_Store
+
+# Datos y artefactos generados por el pipeline (regenerables)
+*.db
+listings_*.csv
+/*.html
+Prediccion_Vivienda_ML.ipynb
+scatter_modelos_ags.png

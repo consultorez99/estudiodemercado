@@ -211,8 +211,10 @@ export default function HedonicValuation({ data }: { data?: MarketData }) {
     setCalMsg({ kind: 'ok', text: `Importados ${added} anuncios del inventario (${inventoryRows.length - added} ya existían). Total: ${merged.length}.` });
   };
 
-  // Recalibra el modelo desde TODA la base acumulada. Opcionalmente agrupa las
-  // colonias con muestra chica en "Otras" para que sus ajustes no sean inestables.
+  // Recalibra el modelo desde TODA la base acumulada. calibrate() ya encoge
+  // (shrinkage) el ajuste de colonias con muestra chica hacia el promedio de
+  // la ciudad; agruparlas aquí en "Otras" es un paso manual adicional/opcional
+  // si el usuario prefiere fusionarlas explícitamente en vez de solo atenuarlas.
   const recalibrate = () => {
     setCalMsg(null);
     setPreview(null);
@@ -423,7 +425,11 @@ export default function HedonicValuation({ data }: { data?: MarketData }) {
               })}
             </div>
             {coloniaCounts.some(({ n }) => n < (Number(minPerColonia) || 5)) && (
-              <p className="text-[11px] text-amber-700 mb-3">⚠ Colonias en ámbar tienen muestra chica: sus ajustes serían inestables. Agrúpalas con la opción de abajo.</p>
+              <p className="text-[11px] text-amber-700 mb-3">
+                ⚠ Colonias en ámbar tienen muestra chica: el modelo atenúa su ajuste automáticamente hacia el
+                promedio de la ciudad (encogimiento estadístico), en vez de ajustarse a esas pocas ventas. Si
+                aun así prefieres fusionarlas a mano en un solo bucket, usa la opción de abajo.
+              </p>
             )}
             <div className="flex flex-wrap items-center gap-4 pt-3 border-t border-stone-200">
               <button onClick={recalibrate} className="bg-[#00423c] text-[#FFD700] px-5 py-2.5 rounded-lg font-bold text-sm hover:bg-[#00423c]/90 transition-colors">

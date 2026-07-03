@@ -183,6 +183,37 @@ function metricsOn(rows: TrainingRow[], model: HedonicModel): Quality {
   };
 }
 
+// --- Encogimiento empírico-Bayes de los ajustes de colonia ------------------
+// Las colonias con pocas ventas (n=1-2) dan coeficientes OLS ruidosos —
+// literalmente ajustados a esas pocas observaciones. En vez de exigir que el
+// usuario las agrupe a mano en "Otras", se encogen hacia 0 (el nivel de la
+// colonia de referencia) en proporción a qué tan poco confiables son: entre
+// mayor su varianza estimada frente a la variación real observada entre
+// colonias, más se atenúan; las de muestra abundante casi no se tocan.
+// Método de un factor común (James-Stein / empírico-Bayes, Efron & Morris 1977).
+export function shrinkColoniaEffects(rawEffects: number[], variances: number[]): number[] {
+  const k = rawEffects.length;
+  if (k < 2) return rawEffects; // no hay con qué comparar variación entre colonias
+
+  const mean = rawEffects.reduce((a, b) => a + b, 0) / k;
+  const spread = rawEffects.reduce((a, b) => a + (b - mean) ** 2, 0) / k;
+  // Mediana, no promedio: una sola colonia sin ninguna venta en el split de
+  // entrenamiento (el split test/train es aleatorio) tiene varianza estimada
+  // astronómica; promediarla arrastraría el "nivel de ruido típico" y
+  // sobre-encogería TODAS las colonias, no solo esa. La mediana ignora ese
+  // outlier y refleja la confiabilidad típica real de la base.
+  const avgVar = median(variances);
+  const tau2 = Math.max(0, spread - avgVar); // varianza "real" entre colonias, neta del ruido
+
+  if (tau2 === 0) return rawEffects.map(() => 0); // sin señal real detectable -> pooling completo
+
+  return rawEffects.map((effect, i) => {
+    const variance = Math.max(variances[i], 0);
+    const b = tau2 / (tau2 + variance); // 1 = sin encoger, 0 = encoger del todo a 0
+    return b * effect;
+  });
+}
+
 function seededShuffle<T>(arr: T[], seed = 12345): T[] {
   const a = [...arr];
   let s = seed;
@@ -236,6 +267,13 @@ export function calibrate(
   if (!inv) return { error: 'Matriz singular (colonias colineales o sin variación). Agrupa zonas o aporta más datos.' };
   const beta = matMul(matMul(inv, Xt), y).map((row) => row[0]);
 
+  // Varianza residual de entrenamiento: Var(beta_i) = sigma² · diag((X'X)⁻¹)_ii.
+  // Es el insumo del encogimiento — cuánto "confiar" en el coeficiente de cada
+  // colonia según cuántas ventas realmente lo sostienen.
+  const trainPreds = X.map((row) => row.reduce((s, x, j) => s + x * beta[j], 0));
+  const ssResTrain = train.reduce((s, r, i) => s + (r.precio - trainPreds[i]) ** 2, 0);
+  const sigma2 = ssResTrain / Math.max(1, train.length - nCols);
+
   let idx = 0;
   const coeficientes_numericos: NumericCoefficients = {
     intercepto: beta[idx++],
@@ -247,8 +285,14 @@ export function calibrate(
     anio: beta[idx++],
   };
   const coeficiente_distancia_opcional = usaDistancia ? beta[idx++] : null;
+
+  const coloniaStart = idx;
+  const rawColoniaEffects = dummyColonias.map((_, i) => beta[coloniaStart + i]);
+  const coloniaVariances = dummyColonias.map((_, i) => sigma2 * inv[coloniaStart + i][coloniaStart + i]);
+  const shrunkColoniaEffects = shrinkColoniaEffects(rawColoniaEffects, coloniaVariances);
+
   const ajuste_colonia: Record<string, number> = { [reference]: 0 };
-  dummyColonias.forEach((col, i) => (ajuste_colonia[col] = beta[idx + i]));
+  dummyColonias.forEach((col, i) => (ajuste_colonia[col] = shrunkColoniaEffects[i]));
 
   const rangos = {} as Record<NumericFeature, { min: number; max: number }>;
   for (const f of NUMERIC_FEATURES) {

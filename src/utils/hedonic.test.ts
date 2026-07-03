@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { calibrate, predict, contributions, DEMO_MODEL, type TrainingRow, type HedonicModel } from './hedonic';
+import { calibrate, predict, contributions, shrinkColoniaEffects, DEMO_MODEL, type TrainingRow, type HedonicModel } from './hedonic';
 
 // Genera filas sintéticas desde un modelo lineal conocido (sin ruido), para
 // verificar que calibrate() recupera los coeficientes.
@@ -88,6 +88,98 @@ describe('calibrate', () => {
     rows.push({ ...syntheticRow(100, 1, 1, 1, 100, 1, 'Norte'), colonia: '  ' });
     const model = calibrate(rows) as HedonicModel;
     expect(model.coeficientes_numericos.area).toBeCloseTo(TRUE.area, 0);
+  });
+
+  it('encoge el ajuste de una colonia con muestra muy chica y ruidosa, sin dañar las bien muestreadas', () => {
+    const rows = syntheticDataset();
+    // "Poniente" no tiene ajuste real (mismo nivel que la referencia), pero
+    // sus 2 únicas ventas traen un error grande — sin encogimiento, con n=2
+    // su columna dummy absorbería ese ruido casi por completo.
+    const p1 = syntheticRow(100, 5, 2, 2, 150, 5, 'Poniente');
+    const p2 = syntheticRow(110, 4, 2, 2, 140, 6, 'Poniente');
+    rows.push({ ...p1, precio: p1.precio + 2_000_000 });
+    rows.push({ ...p2, precio: p2.precio - 1_800_000 });
+
+    // testFraction bajo: solo 1 fila del total va a prueba, así que al menos
+    // una de las 2 filas de "Poniente" queda garantizada en entrenamiento.
+    const model = calibrate(rows, { testFraction: 0.01 }) as HedonicModel;
+    expect(model).not.toHaveProperty('error');
+
+    // El ruido inyectado es de ~$2M; encogido, el ajuste debe quedar muy por
+    // debajo de eso (una OLS sin encoger lo absorbería casi completo).
+    expect(Math.abs(model.ajuste_colonia['Poniente'] ?? 0)).toBeLessThan(500_000);
+
+    // Las colonias bien muestreadas (n=8) no deben resentirse por el encogimiento.
+    const ref = model.colonia_referencia;
+    const offset = TRUE.colonias[ref] ?? 0;
+    for (const col of ['Centro', 'Sur']) {
+      if (col === ref) continue;
+      const esperado = TRUE.colonias[col] - offset;
+      expect(Math.abs(model.ajuste_colonia[col] - esperado)).toBeLessThan(5000);
+    }
+  });
+
+  it('una colonia sin NINGUNA venta en el split de entrenamiento no arrastra a las demás', () => {
+    // Reproduce un bug real: con el split test/train aleatorio (80/20), una
+    // colonia de 1 sola venta puede caer entera en "test", quedando con
+    // varianza estimada astronómica. Promediar esa varianza para estimar el
+    // "ruido típico" contaminaba el cálculo y sobre-encogía TODAS las
+    // colonias a 0, incluidas las bien muestreadas. Aquí se fuerza ese caso
+    // con datos aditivos (coherentes con la forma del modelo) y un
+    // testFraction alto para garantizar que la colonia de 1 venta caiga en
+    // "test" con la semilla fija de seededShuffle.
+    const zonas = [
+      { colonia: 'Centro', premio: 0 },
+      { colonia: 'Pocitos', premio: 800000 },
+      { colonia: 'Jesus Maria', premio: -500000 },
+    ];
+    const rows: TrainingRow[] = [];
+    let s = 7;
+    const rand = (max: number) => {
+      s = (s * 1103515245 + 12345) & 0x7fffffff;
+      return Math.floor(s / 65536) % max;
+    };
+    for (const z of zonas) {
+      for (let k = 0; k < 10; k++) {
+        const area = 100 + rand(60);
+        rows.push({ area, edad: 0, pisos: 0, banos: 2, lote: 0, anio: 0, colonia: z.colonia, precio: 25000 * area + z.premio + rand(100000) });
+      }
+    }
+    rows.push({ area: 150, edad: 0, pisos: 0, banos: 3, lote: 0, anio: 0, colonia: 'Aislada', precio: 25000 * 150 + 6_000_000 });
+
+    const model = calibrate(rows, { testFraction: 0.5 }) as HedonicModel;
+    expect(model).not.toHaveProperty('error');
+
+    // Las colonias bien muestreadas deben conservar su ajuste real pese a que
+    // "Aislada" haya quedado sin representación en entrenamiento.
+    const ref = model.colonia_referencia;
+    for (const [col, premioReal] of [['Pocitos', 800000], ['Jesus Maria', -500000]] as const) {
+      if (col === ref) continue;
+      const esperado = premioReal - (zonas.find((z) => z.colonia === ref)?.premio ?? 0);
+      expect(Math.abs(model.ajuste_colonia[col] - esperado)).toBeLessThan(150_000);
+    }
+  });
+});
+
+describe('shrinkColoniaEffects', () => {
+  it('no encoge cuando las varianzas son cero y hay variación real entre colonias', () => {
+    expect(shrinkColoniaEffects([100, -50, 30], [0, 0, 0])).toEqual([100, -50, 30]);
+  });
+
+  it('encoge todo a 0 cuando no hay variación real detectable (todo es ruido)', () => {
+    expect(shrinkColoniaEffects([100, 100, 100], [10, 10, 10])).toEqual([0, 0, 0]);
+  });
+
+  it('encoge más los coeficientes menos confiables (mayor varianza)', () => {
+    const [reliable1, reliable2, unreliable] = shrinkColoniaEffects([100, 120, 300], [1, 1, 10000]);
+    expect(reliable1).toBeCloseTo(100, 0);
+    expect(reliable2).toBeCloseTo(120, 0);
+    expect(Math.abs(unreliable)).toBeLessThan(300 * 0.5);
+  });
+
+  it('no encoge con menos de 2 colonias (no hay con qué comparar variación)', () => {
+    expect(shrinkColoniaEffects([50], [10])).toEqual([50]);
+    expect(shrinkColoniaEffects([], [])).toEqual([]);
   });
 });
 

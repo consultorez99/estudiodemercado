@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { Clock, AlertTriangle } from 'lucide-react';
 import type { Property } from '../types';
+import { canonicalZone } from '../utils/location';
 
 const median = (nums: number[]): number => {
   if (nums.length === 0) return 0;
@@ -8,12 +9,6 @@ const median = (nums: number[]): number => {
   const mid = Math.floor(s.length / 2);
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 };
-
-const cleanLocation = (loc: string) =>
-  (loc || '')
-    .replace(/,\s*Aguascalientes/gi, '')
-    .replace(/Fraccionamiento\s+/gi, '')
-    .trim();
 
 const STAGNANT_DAYS = 180;
 
@@ -30,7 +25,7 @@ export default function MarketLiquidity({ properties }: { properties: Property[]
 
     const byZone: Record<string, number[]> = {};
     withDom.forEach((p) => {
-      const z = cleanLocation(p.location) || 'Sin zona';
+      const z = canonicalZone(p.location) || 'Sin zona';
       (byZone[z] ??= []).push(p.dom);
     });
 

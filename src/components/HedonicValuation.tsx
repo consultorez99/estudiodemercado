@@ -5,6 +5,7 @@ import {
   type HedonicModel, type NumericFeature, type PropertyFeatures, type TrainingRow,
 } from '../utils/hedonic';
 import type { MarketData, Property } from '../types';
+import { canonicalZone } from '../utils/location';
 
 const FEATURE_META: Record<NumericFeature, { label: string; unit: string; placeholder: string }> = {
   area: { label: 'Área construida', unit: 'm²', placeholder: '120' },
@@ -73,7 +74,7 @@ function inventoryToTrainingRows(properties: Property[]): TrainingRow[] {
       lote:   0,
       anio:   0,
       dist_centro: 0,
-      colonia: (p.location ?? '').trim() || 'Sin ubicación',
+      colonia: canonicalZone(p.location) || 'Sin ubicación',
     }))
     .filter((r) => r.precio > 0 && r.area > 0);
 }

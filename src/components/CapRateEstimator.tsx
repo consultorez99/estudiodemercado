@@ -2,9 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { Percent, AlertCircle, TrendingUp } from 'lucide-react';
 import { loadMarketData, RENTAL_KEY } from '../store';
 import type { MarketData, Property } from '../types';
-
-const cleanLocation = (loc: string) =>
-  (loc || '').replace(/,\s*Aguascalientes/gi, '').replace(/Fraccionamiento\s+/gi, '').trim();
+import { canonicalZone } from '../utils/location';
 
 const median = (nums: number[]): number => {
   if (nums.length === 0) return 0;
@@ -20,7 +18,7 @@ function pricePerSqmByZone(properties: Property[]): Map<string, { values: number
     const price = p.price;
     const sqm = p.sqm;
     if (price > 0 && sqm > 0) {
-      const zone = cleanLocation(p.location) || 'Sin zona';
+      const zone = canonicalZone(p.location) || 'Sin zona';
       const entry = map.get(zone) ?? { values: [], count: 0 };
       entry.values.push(price / sqm);
       entry.count += 1;

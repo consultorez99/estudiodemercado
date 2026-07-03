@@ -7,6 +7,7 @@ import ProformaPanel from './ProformaPanel';
 import MarketLiquidity from './MarketLiquidity';
 import { loadMarketData } from '../store';
 import type { MarketData, Property } from '../types';
+import { canonicalZone } from '../utils/location';
 
 interface SubjectProperty {
   name: string;
@@ -62,21 +63,13 @@ export default function YieldAnalysis({ data }: { data?: MarketData }) {
 
   const properties: Property[] = localData?.properties || [];
 
-  const cleanLocationName = (loc: string) => {
-    if (!loc) return '';
-    return loc
-      .replace(/,\s*Aguascalientes/gi, '')
-      .replace(/Fraccionamiento\s+/gi, '')
-      .trim();
-  };
-
   const barData = useMemo(() => {
     const locationStats: Record<string, { totalPricePerSqm: number; count: number }> = {};
 
     properties.forEach((p) => {
       if (p.sqm > 0) {
         const pricePerSqm = p.price / p.sqm;
-        const cleanLoc = cleanLocationName(p.location);
+        const cleanLoc = canonicalZone(p.location);
         if (!locationStats[cleanLoc]) {
           locationStats[cleanLoc] = { totalPricePerSqm: 0, count: 0 };
         }

@@ -399,6 +399,12 @@ class CurlThenBridgeMixin:
         except Exception as e:  # errores de red/curl no deben tumbar el run
             LOGGER.warning("[%s] curl_cffi excepción %s -> %s", fuente, url, e)
             return None
+        # curl_cffi hereda el mismo default de requests: si el servidor no declara
+        # charset, adivina latin-1 y acentos/ñ salen corruptos (ver base_scraper.py).
+        # Estos portales sirven UTF-8 real; forzarlo evita colonias como
+        # "Concepciv=n" en vez de "Concepción" en el CSV exportado.
+        if not r.encoding or r.encoding.lower() in ("iso-8859-1", "latin-1"):
+            r.encoding = getattr(r, "apparent_encoding", None) or "utf-8"
         if r.status_code == 200 and self._curl_content_ok(r.text):
             LOGGER.info("[%s] curl_cffi OK 200 (%d bytes) %s", fuente, len(r.text), url)
             return r.text

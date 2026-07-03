@@ -22,6 +22,12 @@ const API_TOKEN = process.env.API_TOKEN;
 // variable de entorno GEMINI_MODEL en Render/App Hosting.
 const MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
 
+// Tope de caracteres del texto crudo que manda la extensión (debe coincidir
+// con extension/content.js). 40k caracteres ~10k tokens: cabe de sobra en la
+// ventana de 1M tokens de Gemini y alcanza para una página de resultados
+// completa en vez de solo la primera tarjeta.
+const RAW_TEXT_CHAR_LIMIT = 40000;
+
 // Con responseSchema Gemini garantiza JSON válido con esta forma exacta;
 // parseModelJson queda solo como red de seguridad.
 const RESPONSE_SCHEMA = {
@@ -46,8 +52,12 @@ const RESPONSE_SCHEMA = {
 } as const;
 
 const SYSTEM_PROMPT =
-  'Eres un analista de datos. Lee descripciones de anuncios de venta en Aguascalientes y devuelve ' +
-  'estrictamente un arreglo JSON. Extrae por anuncio: "project" (nombre), "location" (texto), ' +
+  'Eres un analista de datos. Lees el texto crudo de una página de un portal inmobiliario en ' +
+  'Aguascalientes: normalmente contiene VARIOS anuncios de propiedad distintos entremezclados con ' +
+  'menús, filtros, publicidad y otro texto de la página que debes ignorar. Identifica CADA anuncio ' +
+  'de propiedad individual que encuentres (uno por cada tarjeta o publicación) y devuelve ' +
+  'estrictamente un arreglo JSON con TODOS ellos — nunca devuelvas solo el primero. Extrae por ' +
+  'anuncio: "project" (nombre), "location" (texto), ' +
   '"price" (número entero en MXN), "area" (número entero, m² construidos), "bedrooms" (número ' +
   'entero de recámaras, o null), "bathrooms" (número de baños, admite medios como 2.5, o null), ' +
   '"parking" (número entero de cajones de estacionamiento, o null), "postalCode" (código postal ' +
@@ -89,7 +99,10 @@ async function analyzeText(text: string): Promise<RawListing[]> {
         generationConfig: {
           responseMimeType: 'application/json',
           responseSchema: RESPONSE_SCHEMA,
-          maxOutputTokens: 8192,
+          // Una página de resultados puede traer 20-30 anuncios; a ~150-250
+          // tokens de JSON por anuncio, 8192 se quedaba corto y Gemini
+          // truncaba la respuesta a la mitad de la lista.
+          maxOutputTokens: 32768,
         },
       }),
     },
@@ -193,7 +206,7 @@ app.post('/api/ingest', async (req, res) => {
     }
     try {
       // Gemini doesn't infer sale vs rent; tag with the page-level operation.
-      const fromText = await analyzeText(rawText.slice(0, 12000));
+      const fromText = await analyzeText(rawText.slice(0, RAW_TEXT_CHAR_LIMIT));
       fromText.forEach((r) => (r.operation = op));
       collected.push(...fromText);
     } catch (err) {

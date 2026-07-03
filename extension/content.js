@@ -216,9 +216,11 @@ function extract() {
   structured = structured.map((s) => ({ ...s, operation }));
 
   // Raw-text fallback: main content (capped) so the backend can use Gemini
-  // when neither structured path yields anything.
+  // when neither structured path yields anything. 40k chars (debe coincidir
+  // con RAW_TEXT_CHAR_LIMIT en server/index.ts) para que quepa una página de
+  // resultados completa y no solo la primera tarjeta antes del corte.
   const main = document.querySelector('main') || document.body;
-  const rawText = (main.innerText || '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 12000);
+  const rawText = (main.innerText || '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 40000);
 
   return {
     structured,

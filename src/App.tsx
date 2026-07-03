@@ -77,7 +77,10 @@ export default function App() {
       case 'map':
         return <MapView data={cleanedData} />;
       case 'inventory':
-        return <Inventory data={cleanedData} onUpdateData={setAppData} />;
+        // Dataset completo (no cleanedData): Inventory edita y guarda de vuelta,
+        // y si recibiera el recorte de "Trim Outliers" cualquier edición
+        // borraría permanentemente las propiedades atípicas del dataset real.
+        return <Inventory data={appData} onUpdateData={setAppData} />;
       case 'yield':
         return <YieldAnalysis data={cleanedData} />;
       case 'caprate':
@@ -87,7 +90,9 @@ export default function App() {
       case 'trends':
         return <MarketTrends />;
       case 'archive':
-        return <Archive data={cleanedData} onRestore={setAppData} />;
+        // Dataset completo: "Save Current Market Data" debe guardar todo,
+        // no el recorte de "Trim Outliers" (que es solo para análisis/gráficas).
+        return <Archive data={appData} onRestore={setAppData} />;
       case 'import':
         return <AiMarketImporter onUpdateData={setAppData} />;
       default:

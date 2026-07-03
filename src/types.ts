@@ -10,6 +10,7 @@ export interface Property {
   location: string;
   price: number; // MXN
   sqm: number; // m² construidos (0 = sin dato)
+  lotSqm: number | null; // m² de lote/terreno, distinto del área construida
   bedrooms: number | null;
   bathrooms: number | null; // admite medios baños (2.5)
   parking: number | null;

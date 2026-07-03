@@ -94,6 +94,16 @@ function areaFromFeatures(s) {
   return Math.round(Number(chosen[1].replace(/[.,]/g, '')));
 }
 
+// Tamaño del lote/terreno — un valor de m² DISTINTO al construido. Solo se
+// toma si viene explícitamente etiquetado (lote/terreno/total); si el
+// anuncio trae un único m² ambiguo, areaFromFeatures ya lo usó como área
+// construida y aquí se devuelve null en vez de duplicarlo como lote.
+function loteFromFeatures(s) {
+  const matches = [...(s || '').matchAll(/([\d.,]+)\s*m²\s*([^\d]*)/gi)];
+  const found = matches.find((m) => /lote|terreno|total/i.test(m[2]));
+  return found ? Math.round(Number(found[1].replace(/[.,]/g, ''))) : null;
+}
+
 function statusFromText(text) {
   const t = (text || '').toLowerCase();
   if (t.includes('preventa')) return 'Preventa';
@@ -173,6 +183,7 @@ function parseNaventCards() {
       location: cardText(card, 'POSTING_CARD_LOCATION'),
       price,
       area: areaFromFeatures(features),
+      lotSqm: loteFromFeatures(features),
       bedrooms: countFrom(features, /(\d+)\s*rec/i),
       bathrooms: countFrom(features, /(\d+)\s*baño/i),
       parking: countFrom(features, /(\d+)\s*estac/i),

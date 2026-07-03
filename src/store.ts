@@ -32,6 +32,7 @@ export function migrateProperty(raw: any, fallbackId = 0): Property {
     location: String(raw?.location ?? '').trim() || 'Unknown',
     price: toNum(raw?.price),
     sqm: toNum(raw?.sqm),
+    lotSqm: toNumOrNull(raw?.lotSqm),
     bedrooms: toNumOrNull(raw?.bedrooms),
     bathrooms: toNumOrNull(raw?.bathrooms),
     parking: toNumOrNull(raw?.parking),

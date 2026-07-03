@@ -29,6 +29,7 @@ describe('migrateProperty', () => {
       location: 'L',
       price: 3500000,
       sqm: 100,
+      lotSqm: 200,
       bedrooms: 2,
       bathrooms: 2.5,
       parking: 1,
@@ -61,6 +62,14 @@ describe('migrateProperty', () => {
 
   it('conserva medios baños', () => {
     expect(migrateProperty({ price: 1, bathrooms: '2.5' }).bathrooms).toBe(2.5);
+  });
+
+  it('lotSqm queda null cuando el dato no existe (datos previos a esta función)', () => {
+    expect(migrateProperty({ price: 1 }).lotSqm).toBeNull();
+  });
+
+  it('acepta lotSqm como string formateado', () => {
+    expect(migrateProperty({ price: 1, lotSqm: '180 m²' }).lotSqm).toBe(180);
   });
 });
 

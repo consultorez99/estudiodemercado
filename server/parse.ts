@@ -8,7 +8,8 @@ export interface RawListing {
   project: string;
   location: string;
   price: number; // MXN, integer
-  area: number; // m², integer
+  area: number; // m², integer (área construida)
+  lotSqm: number | null; // m² de lote/terreno, distinto del área construida
   bedrooms: number | null;
   bathrooms: number | null;
   parking: number | null;
@@ -72,6 +73,7 @@ export function normalizeListing(item: any): RawListing | null {
     location,
     price: toNumber(item?.price),
     area: toNumber(item?.area),
+    lotSqm: toIntOrNull(item?.lotSqm),
     bedrooms: toIntOrNull(item?.bedrooms),
     bathrooms: toNumOrNull(item?.bathrooms),
     parking: toIntOrNull(item?.parking),

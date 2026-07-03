@@ -58,4 +58,9 @@ describe('normalizeListing', () => {
     expect(normalizeListing({ price: 1, operation: 'renta' })!.operation).toBe('renta');
     expect(normalizeListing({ price: 1, operation: 'otra' })!.operation).toBe('venta');
   });
+
+  it('normaliza lotSqm (m² de lote, distinto del área construida) y lo deja null si falta', () => {
+    expect(normalizeListing({ price: 1, lotSqm: '180' })!.lotSqm).toBe(180);
+    expect(normalizeListing({ price: 1 })!.lotSqm).toBeNull();
+  });
 });

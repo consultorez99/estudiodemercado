@@ -69,9 +69,9 @@ function inventoryToTrainingRows(properties: Property[]): TrainingRow[] {
       precio: p.price,
       area:   p.sqm,
       banos:  p.bathrooms ?? 0,
-      pisos:  0,
-      edad:   0,
-      lote:   0,
+      pisos:  2, // se asume vivienda de 2 niveles (tipo de producto de este estudio)
+      edad:   0, // fuera de alcance por ahora — los anuncios casi no declaran año de construcción
+      lote:   p.lotSqm ?? 0,
       anio:   0,
       dist_centro: 0,
       colonia: canonicalZone(p.location) || 'Sin ubicación',
@@ -389,7 +389,8 @@ export default function HedonicValuation({ data }: { data?: MarketData }) {
         <p className="text-xs text-stone-400 mb-2">O pega un CSV manual con ventas cerradas si tienes acceso a esos datos:</p>
         <p className="text-xs text-stone-400 mb-2">
           Columnas: <code className="bg-stone-100 px-1 rounded">area, edad, pisos, banos, lote, anio, colonia, precio</code>.
-          Al importar desde inventario, edad/pisos/lote/anio se dejan en 0; solo área, baños, colonia y precio se usan.
+          Al importar desde inventario: pisos se asume 2 (vivienda de este estudio), lote usa el m² capturado
+          si existe, y edad/anio quedan en 0 por ahora (los anuncios casi nunca declaran año de construcción).
         </p>
         <textarea
           className="w-full h-36 p-3 bg-surface rounded-lg border border-stone-200 focus:border-[#00423c] focus:ring-1 focus:ring-[#00423c] outline-none font-mono text-xs resize-none"

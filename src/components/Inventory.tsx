@@ -53,6 +53,7 @@ export default function Inventory({ data, onUpdateData }: { data?: MarketData; o
       postalCode: property.postalCode ?? '',
       price: property.price,
       sqm: property.sqm,
+      lotSqm: property.lotSqm ?? '',
       bedrooms: property.bedrooms ?? '',
       bathrooms: property.bathrooms ?? '',
       parking: property.parking ?? '',
@@ -72,6 +73,7 @@ export default function Inventory({ data, onUpdateData }: { data?: MarketData; o
           postalCode: editForm.postalCode || null,
           price: Number(editForm.price) || 0,
           sqm: Number(editForm.sqm) || 0,
+          lotSqm: editForm.lotSqm !== '' ? Number(editForm.lotSqm) : null,
           bedrooms: editForm.bedrooms !== '' ? Number(editForm.bedrooms) : null,
           bathrooms: editForm.bathrooms !== '' ? Number(editForm.bathrooms) : null,
           parking: editForm.parking !== '' ? Number(editForm.parking) : null,
@@ -251,7 +253,7 @@ export default function Inventory({ data, onUpdateData }: { data?: MarketData; o
       </div>
 
       <div className="flex-1 overflow-auto px-8 pb-8">
-        <div className="min-w-[1280px] bg-white rounded-2xl shadow-sm border border-stone-100 overflow-hidden">
+        <div className="min-w-[1380px] bg-white rounded-2xl shadow-sm border border-stone-100 overflow-hidden">
           <table className="w-full border-collapse">
             <thead>
               <tr className="border-b border-stone-100 bg-white">
@@ -270,6 +272,7 @@ export default function Inventory({ data, onUpdateData }: { data?: MarketData; o
                 <SortableHeader label="CP" sortKey="postalCode" />
                 <SortableHeader label="Precio Total" sortKey="price" />
                 <SortableHeader label="Área (m²)" sortKey="sqm" />
+                <SortableHeader label="Lote (m²)" sortKey="lotSqm" />
                 <SortableHeader label="Rec" sortKey="bedrooms" />
                 <SortableHeader label="Baños" sortKey="bathrooms" />
                 <SortableHeader label="Estac" sortKey="parking" />
@@ -294,6 +297,7 @@ export default function Inventory({ data, onUpdateData }: { data?: MarketData; o
                       <td className="py-2 px-4"><input className={inputCls + ' w-20'} value={editForm.postalCode} onChange={e => setEditForm((f: any) => ({ ...f, postalCode: e.target.value }))} /></td>
                       <td className="py-2 px-4"><input className={inputCls + ' w-28'} type="number" value={editForm.price} onChange={e => setEditForm((f: any) => ({ ...f, price: e.target.value }))} /></td>
                       <td className="py-2 px-4"><input className={inputCls + ' w-20'} type="number" value={editForm.sqm} onChange={e => setEditForm((f: any) => ({ ...f, sqm: e.target.value }))} /></td>
+                      <td className="py-2 px-4"><input className={inputCls + ' w-20'} type="number" value={editForm.lotSqm} onChange={e => setEditForm((f: any) => ({ ...f, lotSqm: e.target.value }))} /></td>
                       <td className="py-2 px-4"><input className={inputCls + ' w-14'} type="number" value={editForm.bedrooms} onChange={e => setEditForm((f: any) => ({ ...f, bedrooms: e.target.value }))} /></td>
                       <td className="py-2 px-4"><input className={inputCls + ' w-14'} type="number" value={editForm.bathrooms} onChange={e => setEditForm((f: any) => ({ ...f, bathrooms: e.target.value }))} /></td>
                       <td className="py-2 px-4"><input className={inputCls + ' w-14'} type="number" value={editForm.parking} onChange={e => setEditForm((f: any) => ({ ...f, parking: e.target.value }))} /></td>
@@ -328,6 +332,7 @@ export default function Inventory({ data, onUpdateData }: { data?: MarketData; o
                     <td className="py-4 px-4"><span className="text-sm text-stone-600">{property.postalCode ?? '—'}</span></td>
                     <td className="py-4 px-4"><span className="font-semibold text-primary">{formatPrice(property.price)}</span></td>
                     <td className="py-4 px-4"><span className="text-sm text-stone-600">{formatSqm(property.sqm)}</span></td>
+                    <td className="py-4 px-4"><span className="text-sm text-stone-600">{property.lotSqm != null ? formatSqm(property.lotSqm) : '—'}</span></td>
                     <td className="py-4 px-4"><span className="text-sm text-stone-600">{property.bedrooms ?? '—'}</span></td>
                     <td className="py-4 px-4"><span className="text-sm text-stone-600">{property.bathrooms ?? '—'}</span></td>
                     <td className="py-4 px-4"><span className="text-sm text-stone-600">{property.parking ?? '—'}</span></td>
@@ -362,7 +367,7 @@ export default function Inventory({ data, onUpdateData }: { data?: MarketData; o
               })}
               {sortedData.length === 0 && (
                 <tr>
-                  <td colSpan={14} className="py-12 text-center text-stone-400">No properties found matching your search.</td>
+                  <td colSpan={15} className="py-12 text-center text-stone-400">No properties found matching your search.</td>
                 </tr>
               )}
             </tbody>

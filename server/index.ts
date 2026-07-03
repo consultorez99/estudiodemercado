@@ -39,6 +39,7 @@ const RESPONSE_SCHEMA = {
       location: { type: 'STRING' },
       price: { type: 'INTEGER' },
       area: { type: 'INTEGER' },
+      lotSqm: { type: 'INTEGER', nullable: true },
       bedrooms: { type: 'INTEGER', nullable: true },
       bathrooms: { type: 'NUMBER', nullable: true },
       parking: { type: 'INTEGER', nullable: true },
@@ -58,8 +59,9 @@ const SYSTEM_PROMPT =
   'de propiedad individual que encuentres (uno por cada tarjeta o publicación) y devuelve ' +
   'estrictamente un arreglo JSON con TODOS ellos — nunca devuelvas solo el primero. Extrae por ' +
   'anuncio: "project" (nombre), "location" (texto), ' +
-  '"price" (número entero en MXN), "area" (número entero, m² construidos), "bedrooms" (número ' +
-  'entero de recámaras, o null), "bathrooms" (número de baños, admite medios como 2.5, o null), ' +
+  '"price" (número entero en MXN), "area" (número entero, m² CONSTRUIDOS), "lotSqm" (número entero, ' +
+  'm² de LOTE o TERRENO — distinto del área construida, o null si el texto no separa ambos), ' +
+  '"bedrooms" (número entero de recámaras, o null), "bathrooms" (número de baños, admite medios como 2.5, o null), ' +
   '"parking" (número entero de cajones de estacionamiento, o null), "postalCode" (código postal ' +
   'de 5 dígitos si aparece, o null), "amenities" (arreglo de strings), "status" (Clasifica ' +
   'estrictamente como "Preventa", "Nuevo" o "Usado"), "daysOnMarket" (número entero de días en el ' +

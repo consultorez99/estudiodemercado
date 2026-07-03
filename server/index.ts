@@ -6,6 +6,7 @@ import dotenv from 'dotenv';
 import { parseModelJson, normalizeListing, type RawListing } from './parse.ts';
 import { createStudiesStore, toStudyRecord } from './studies.ts';
 import { createWorksetStore, toWorksetRecord, WORKSET_KEYS, type WorksetKey } from './workset.ts';
+import { createInboxStore } from './inbox.ts';
 
 // Local dev: load .env.local (AI Studio convention) then .env.
 // In production (Cloud Run / AI Studio) the var is injected into process.env directly.
@@ -123,30 +124,13 @@ async function analyzeText(text: string): Promise<RawListing[]> {
     .filter((x): x is RawListing => x !== null);
 }
 
-// --- Inbox (file-backed) ---------------------------------------------------
+// --- Inbox -------------------------------------------------------------------
 // Captures from the browser extension land here until the SPA pulls them.
-// Best-effort persistence; on Cloud Run the filesystem is ephemeral, which is
-// fine because the capture→import round-trip happens within one session.
+// Firestore en producción (studies/worksets ya migrados); archivo en dev.
 
 const DATA_DIR = path.resolve(__dirname, '../data');
-const INBOX_FILE = path.join(DATA_DIR, 'inbox.json');
-
-function readInbox(): RawListing[] {
-  try {
-    return JSON.parse(fs.readFileSync(INBOX_FILE, 'utf-8'));
-  } catch {
-    return [];
-  }
-}
-
-function writeInbox(items: RawListing[]): void {
-  try {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-    fs.writeFileSync(INBOX_FILE, JSON.stringify(items, null, 2));
-  } catch (err) {
-    console.error('No se pudo escribir el inbox:', err);
-  }
-}
+const inbox = createInboxStore(DATA_DIR);
+console.log(`Inbox: backend "${inbox.backend}"`);
 
 // --- App -------------------------------------------------------------------
 
@@ -224,20 +208,33 @@ app.post('/api/ingest', async (req, res) => {
     return res.status(422).json({ error: 'No se encontraron anuncios con precio en la página.' });
   }
 
-  const inbox = readInbox();
-  inbox.push(...collected);
-  writeInbox(inbox);
-  return res.json({ added: collected.length, inboxSize: inbox.length });
+  try {
+    const inboxSize = await inbox.append(collected);
+    return res.json({ added: collected.length, inboxSize });
+  } catch (err) {
+    console.error('Error guardando en el inbox:', err);
+    return res.status(500).json({ error: 'No se pudo guardar la captura en el inbox.' });
+  }
 });
 
 // SPA pulls accumulated captures and (separately) clears them after merging.
-app.get('/api/inbox', (_req, res) => {
-  res.json({ properties: readInbox() });
+app.get('/api/inbox', async (_req, res) => {
+  try {
+    res.json({ properties: await inbox.list(), backend: inbox.backend });
+  } catch (err) {
+    console.error('Error leyendo el inbox:', err);
+    res.status(500).json({ error: 'No se pudo leer el inbox.' });
+  }
 });
 
-app.delete('/api/inbox', (_req, res) => {
-  writeInbox([]);
-  res.json({ ok: true });
+app.delete('/api/inbox', async (_req, res) => {
+  try {
+    await inbox.clear();
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('Error vaciando el inbox:', err);
+    res.status(500).json({ error: 'No se pudo vaciar el inbox.' });
+  }
 });
 
 // --- Estudios (Archive) ------------------------------------------------------

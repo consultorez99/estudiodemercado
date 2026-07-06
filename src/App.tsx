@@ -3,7 +3,6 @@ import { useReactToPrint } from 'react-to-print';
 import Sidebar from './components/Sidebar';
 import TopNav from './components/TopNav';
 import Dashboard from './components/Dashboard';
-import MapView from './components/MapView';
 import YieldAnalysis from './components/YieldAnalysis';
 import MarketTrends from './components/MarketTrends';
 import Inventory from './components/Inventory';
@@ -74,8 +73,6 @@ export default function App() {
     switch (currentView) {
       case 'dashboard':
         return <Dashboard data={cleanedData} onNavigate={setCurrentView} />;
-      case 'map':
-        return <MapView data={cleanedData} />;
       case 'inventory':
         // Dataset completo (no cleanedData): Inventory edita y guarda de vuelta,
         // y si recibiera el recorte de "Trim Outliers" cualquier edición

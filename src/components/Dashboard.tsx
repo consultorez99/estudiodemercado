@@ -1,8 +1,5 @@
-import { useState, useMemo, useEffect } from 'react';
-import { Layers, Filter, ArrowRight, Waves, Dumbbell, Car, Sun, Shield, TreePine, Coffee, Briefcase, Flower2, Home, CheckCircle2 } from 'lucide-react';
-import { MapContainer, TileLayer, CircleMarker, Tooltip } from 'react-leaflet';
-import 'leaflet/dist/leaflet.css';
-import { getCoordinates } from '../utils/geo';
+import { useState, useMemo } from 'react';
+import { Filter, ArrowRight, Waves, Dumbbell, Car, Sun, Shield, TreePine, Coffee, Briefcase, Flower2, Home, CheckCircle2 } from 'lucide-react';
 import { formatPrice, formatSqm, statusColor } from '../utils/format';
 import type { MarketData, Property } from '../types';
 
@@ -43,56 +40,19 @@ const getAmenityIcon = (name: string, index: number) => {
   }
 };
 
-const getHeatmapColor = (pricePerSqm: number) => {
-  if (pricePerSqm > 40000) return '#e11d48'; // High Premium (Rose-600)
-  if (pricePerSqm >= 30000) return '#f59e0b'; // Mid/High Market (Amber-500)
-  return '#0d9488'; // Value Market (Teal-600)
-};
-
 export default function Dashboard({ data, onNavigate }: { data: MarketData, onNavigate: (view: string) => void }) {
-  const [mapType, setMapType] = useState('map');
-  const [isHeatmapActive, setIsHeatmapActive] = useState(false);
-  const [showFilters, setShowFilters] = useState(false);
   const [selectedLocation, setSelectedLocation] = useState('All');
   const [maxPrice, setMaxPrice] = useState('All');
   const [projectStage, setProjectStage] = useState('Todos');
   const [hideStagnant, setHideStagnant] = useState(false);
-  const [subjectProperty, setSubjectProperty] = useState<any>(null);
-
-  const loadSubjectProperty = () => {
-    const saved = localStorage.getItem('subject_property');
-    if (saved) {
-      try {
-        setSubjectProperty(JSON.parse(saved));
-      } catch (e) {
-        console.error(e);
-      }
-    } else {
-      setSubjectProperty(null);
-    }
-  };
-
-  useEffect(() => {
-    loadSubjectProperty();
-    window.addEventListener('subject_property_updated', loadSubjectProperty);
-    return () => window.removeEventListener('subject_property_updated', loadSubjectProperty);
-  }, []);
-
-  // Dynamic KPI Calculations
-  const propertiesWithCoords = useMemo(() => {
-    return data.properties.map((p) => ({
-      ...p,
-      coords: getCoordinates(p.location, p.id)
-    }));
-  }, [data.properties]);
 
   const uniqueLocations = useMemo(() => {
-    const locations = new Set(propertiesWithCoords.map((p) => p.location));
+    const locations = new Set(data.properties.map((p) => p.location));
     return ['All', ...Array.from(locations)] as string[];
-  }, [propertiesWithCoords]);
+  }, [data.properties]);
 
   const filteredData = useMemo(() => {
-    return propertiesWithCoords.filter((p) => {
+    return data.properties.filter((p) => {
       const matchesLocation = selectedLocation === 'All' || p.location === selectedLocation;
 
       let matchesPrice = true;
@@ -106,7 +66,7 @@ export default function Dashboard({ data, onNavigate }: { data: MarketData, onNa
 
       return matchesLocation && matchesPrice && matchesStage && matchesStagnant;
     });
-  }, [propertiesWithCoords, selectedLocation, maxPrice, projectStage, hideStagnant]);
+  }, [data.properties, selectedLocation, maxPrice, projectStage, hideStagnant]);
 
   let totalPrice = 0;
   let totalSqm = 0;
@@ -166,6 +126,34 @@ export default function Dashboard({ data, onNavigate }: { data: MarketData, onNa
           </select>
         </div>
 
+        <div className="flex items-center gap-4 w-full sm:w-auto">
+          <span className="text-xs font-bold uppercase tracking-wider text-stone-500">Zona:</span>
+          <select
+            value={selectedLocation}
+            onChange={(e) => setSelectedLocation(e.target.value)}
+            className="bg-surface border border-stone-200 rounded-lg px-3 py-1.5 text-sm font-medium text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/50"
+          >
+            {uniqueLocations.map(loc => (
+              <option key={loc} value={loc}>{loc === 'All' ? 'Todas las zonas' : loc}</option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex items-center gap-4 w-full sm:w-auto">
+          <span className="text-xs font-bold uppercase tracking-wider text-stone-500">Precio Máximo:</span>
+          <select
+            value={maxPrice}
+            onChange={(e) => setMaxPrice(e.target.value)}
+            className="bg-surface border border-stone-200 rounded-lg px-3 py-1.5 text-sm font-medium text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/50"
+          >
+            <option value="All">Sin Límite</option>
+            <option value="3000000">Hasta $3M</option>
+            <option value="5000000">Hasta $5M</option>
+            <option value="7000000">Hasta $7M</option>
+            <option value="10000000">Hasta $10M</option>
+          </select>
+        </div>
+
         <label className="flex items-center gap-3 cursor-pointer group w-full sm:w-auto">
           <span className="text-xs font-bold uppercase tracking-wider text-stone-500">Ocultar Estancado (&gt;180 días)</span>
           <div className="relative">
@@ -179,144 +167,6 @@ export default function Dashboard({ data, onNavigate }: { data: MarketData, onNa
             <div className={`dot absolute left-1 top-1 bg-white w-4 h-4 rounded-full transition-transform ${hideStagnant ? 'transform translate-x-4' : ''}`}></div>
           </div>
         </label>
-      </section>
-
-      {/* Map View Section */}
-      <section className="space-y-6 print:break-inside-avoid">
-        <div>
-          <h3 className="font-headline font-bold text-2xl text-on-surface">Geographic Yield Heatmap</h3>
-          <p className="text-on-surface-variant text-sm font-medium mt-1">Aguascalientes Norte | Density vs. Appreciation</p>
-        </div>
-        <div className="w-full bg-surface-container-high rounded-xl overflow-hidden min-h-[500px] relative flex flex-col">
-          <div className="absolute top-6 left-6 z-10 space-y-2">
-            <div className="flex gap-2 relative">
-              <button
-                onClick={() => setMapType(mapType === 'satellite' ? 'map' : 'satellite')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-2 ${mapType === 'satellite' ? 'bg-primary text-white' : 'bg-white/80 text-on-surface'}`}
-            >
-              <Layers size={16} />
-              {mapType === 'satellite' ? 'Satellite' : 'Map'}
-            </button>
-            <button
-              onClick={() => setIsHeatmapActive(!isHeatmapActive)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-2 ${isHeatmapActive ? 'bg-primary text-white' : 'bg-white/80 text-on-surface'}`}
-            >
-              🔥 Heatmap (Price/m²)
-            </button>
-            <button
-              onClick={() => setShowFilters(!showFilters)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-2 ${showFilters ? 'bg-primary text-white' : 'bg-white/80 text-on-surface'}`}
-            >
-              <Filter size={16} />
-              Filters
-            </button>
-            
-            {showFilters && (
-              <div className="absolute top-full left-0 mt-2 bg-white rounded-xl shadow-lg border border-stone-200 p-4 w-64 z-50">
-                <div className="space-y-4">
-                  <div>
-                    <label className="block text-xs font-bold text-on-surface-variant uppercase tracking-wider mb-1.5">Zona (Location)</label>
-                    <select 
-                      value={selectedLocation}
-                      onChange={(e) => setSelectedLocation(e.target.value)}
-                      className="w-full bg-surface-container-lowest border border-stone-200 rounded-lg px-3 py-2 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/50"
-                    >
-                      {uniqueLocations.map(loc => (
-                        <option key={loc} value={loc}>{loc === 'All' ? 'Todas las zonas' : loc}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-on-surface-variant uppercase tracking-wider mb-1.5">Precio Máximo</label>
-                    <select 
-                      value={maxPrice}
-                      onChange={(e) => setMaxPrice(e.target.value)}
-                      className="w-full bg-surface-container-lowest border border-stone-200 rounded-lg px-3 py-2 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/50"
-                    >
-                      <option value="All">Sin Límite</option>
-                      <option value="3000000">Hasta $3M</option>
-                      <option value="5000000">Hasta $5M</option>
-                      <option value="7000000">Hasta $7M</option>
-                      <option value="10000000">Hasta $10M</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-        <div className="flex-1 relative z-0">
-          <MapContainer center={[21.920, -102.305]} zoom={14} style={{ height: '100%', width: '100%', minHeight: '500px', zIndex: 0 }}>
-            <TileLayer
-              attribution={mapType === 'satellite' ? '&copy; Esri' : '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}
-              url={mapType === 'satellite' ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}' : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'}
-            />
-            {filteredData.map((property) => {
-              const pricePerSqm = property.sqm > 0 ? property.price / property.sqm : 0;
-              
-              const color = isHeatmapActive ? getHeatmapColor(pricePerSqm) : '#044e45';
-              const radius = isHeatmapActive ? 12 : 8;
-              const fillOpacity = isHeatmapActive ? 0.5 : 0.7;
-              const weight = isHeatmapActive ? 0 : 2;
-              const stroke = !isHeatmapActive;
-
-              return (
-                <CircleMarker
-                  key={property.id}
-                  center={property.coords}
-                  radius={radius}
-                  stroke={stroke}
-                  pathOptions={{ color: color, fillColor: color, fillOpacity: fillOpacity, weight: weight }}
-                >
-                  <Tooltip>
-                    <div className="font-sans">
-                      <p className="font-bold text-sm m-0">{property.project}</p>
-                      <p className="text-xs text-stone-500 m-0">{property.location}</p>
-                      <p className="font-bold text-primary mt-1 mb-0">{formatPrice(property.price)}</p>
-                      {isHeatmapActive && (
-                        <p className="text-xs font-bold text-stone-500 mt-1 mb-0">
-                          {formatPrice(pricePerSqm)}/m²
-                        </p>
-                      )}
-                    </div>
-                  </Tooltip>
-                </CircleMarker>
-              );
-            })}
-            {subjectProperty && subjectProperty.lat && subjectProperty.lng && (
-              <CircleMarker
-                center={[subjectProperty.lat, subjectProperty.lng]}
-                radius={12}
-                pathOptions={{ color: '#000000', fillColor: '#FFD700', fillOpacity: 1, weight: 3 }}
-              >
-                <Tooltip permanent direction="top" offset={[0, -10]} className="font-bold text-[#00423c]">
-                  ✨ PROYECTO OBJETIVO: {subjectProperty.name}
-                </Tooltip>
-              </CircleMarker>
-            )}
-          </MapContainer>
-          
-          {isHeatmapActive && (
-            <div className="absolute bottom-6 right-6 z-[400] bg-white/90 backdrop-blur-md p-4 rounded-xl shadow-lg border border-stone-200">
-              <h4 className="text-xs font-bold text-on-surface uppercase tracking-wider mb-3">Precio / m²</h4>
-              <div className="space-y-2">
-                <div className="flex items-center gap-2">
-                  <div className="w-4 h-4 rounded-full bg-[#e11d48] opacity-80"></div>
-                  <span className="text-xs font-medium text-stone-600">&gt; $40,000 (High Premium)</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <div className="w-4 h-4 rounded-full bg-[#f59e0b] opacity-80"></div>
-                  <span className="text-xs font-medium text-stone-600">$30k - $40k (Mid/High)</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <div className="w-4 h-4 rounded-full bg-[#0d9488] opacity-80"></div>
-                  <span className="text-xs font-medium text-stone-600">&lt; $30,000 (Value)</span>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-        </div>
       </section>
 
       {/* Listings Data Table */}

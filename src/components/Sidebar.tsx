@@ -1,4 +1,4 @@
-import { LayoutDashboard, Map, Building2, TrendingUp, Archive, HelpCircle, LogOut, Sparkles, FileText, Printer, X, Trash2, AlertTriangle, LineChart, Percent, Calculator } from 'lucide-react';
+import { LayoutDashboard, Building2, TrendingUp, Archive, HelpCircle, LogOut, Sparkles, FileText, Printer, X, Trash2, AlertTriangle, LineChart, Percent, Calculator } from 'lucide-react';
 import { useState } from 'react';
 import type { MarketData, Property } from '../types';
 
@@ -77,7 +77,6 @@ export default function Sidebar({ currentView, onViewChange, data, onPrint, isOp
 
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'map', label: 'Map View', icon: Map },
     { id: 'inventory', label: 'Inventory', icon: Building2 },
     { id: 'yield', label: 'Yield Analysis', icon: TrendingUp },
     { id: 'caprate', label: 'Renta & Cap Rate', icon: Percent },

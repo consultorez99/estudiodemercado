@@ -145,6 +145,13 @@ export default function YieldAnalysis({ data }: { data?: MarketData }) {
     let premiumWithoutPriceSqmSum = 0;
     let premiumWithoutCount = 0;
 
+    let parking1PriceSqmSum = 0;
+    let parking1Count = 0;
+    let parking2PlusPriceSqmSum = 0;
+    let parking2PlusCount = 0;
+
+    const bedroomStats: Record<string, { ticketSum: number; ticketCount: number; priceSqmSum: number; priceSqmCount: number }> = {};
+
     properties.forEach((p) => {
       const price = p.price;
       const sqm = p.sqm;
@@ -193,6 +200,28 @@ export default function YieldAnalysis({ data }: { data?: MarketData }) {
           premiumWithoutPriceSqmSum += pricePerSqm;
           premiumWithoutCount++;
         }
+
+        if (p.parking === 1) {
+          parking1PriceSqmSum += pricePerSqm;
+          parking1Count++;
+        } else if (p.parking !== null && p.parking !== undefined && p.parking >= 2) {
+          parking2PlusPriceSqmSum += pricePerSqm;
+          parking2PlusCount++;
+        }
+
+        if (p.bedrooms !== null && p.bedrooms !== undefined && p.bedrooms > 0) {
+          const key = p.bedrooms >= 4 ? '4+' : String(p.bedrooms);
+          if (!bedroomStats[key]) bedroomStats[key] = { ticketSum: 0, ticketCount: 0, priceSqmSum: 0, priceSqmCount: 0 };
+          bedroomStats[key].priceSqmSum += pricePerSqm;
+          bedroomStats[key].priceSqmCount++;
+        }
+      }
+
+      if (p.bedrooms !== null && p.bedrooms !== undefined && p.bedrooms > 0) {
+        const key = p.bedrooms >= 4 ? '4+' : String(p.bedrooms);
+        if (!bedroomStats[key]) bedroomStats[key] = { ticketSum: 0, ticketCount: 0, priceSqmSum: 0, priceSqmCount: 0 };
+        bedroomStats[key].ticketSum += price;
+        bedroomStats[key].ticketCount++;
       }
     });
 
@@ -216,6 +245,18 @@ export default function YieldAnalysis({ data }: { data?: MarketData }) {
     const avgPremiumWith = premiumWithCount > 0 ? premiumWithPriceSqmSum / premiumWithCount : 0;
     const avgPremiumWithout = premiumWithoutCount > 0 ? premiumWithoutPriceSqmSum / premiumWithoutCount : 0;
 
+    const avgParking1 = parking1Count > 0 ? parking1PriceSqmSum / parking1Count : 0;
+    const avgParking2Plus = parking2PlusCount > 0 ? parking2PlusPriceSqmSum / parking2PlusCount : 0;
+
+    const bedroomTypology = Object.entries(bedroomStats)
+      .map(([bedrooms, s]) => ({
+        bedrooms,
+        avgTicket: s.ticketCount > 0 ? s.ticketSum / s.ticketCount : 0,
+        avgPricePerSqm: s.priceSqmCount > 0 ? s.priceSqmSum / s.priceSqmCount : 0,
+        count: s.ticketCount
+      }))
+      .sort((a, b) => (a.bedrooms === '4+' ? 1 : b.bedrooms === '4+' ? -1 : Number(a.bedrooms) - Number(b.bedrooms)));
+
     return {
       totalProperties,
       avgTicket,
@@ -231,7 +272,12 @@ export default function YieldAnalysis({ data }: { data?: MarketData }) {
       luxurySqmCount,
       topAmenities,
       avgPremiumWith,
-      avgPremiumWithout
+      avgPremiumWithout,
+      avgParking1,
+      parking1Count,
+      avgParking2Plus,
+      parking2PlusCount,
+      bedroomTypology
     };
   }, [properties]);
 
@@ -613,6 +659,71 @@ export default function YieldAnalysis({ data }: { data?: MarketData }) {
               </p>
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* Row 5: Typology & Parking Impact */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8 print:break-inside-avoid">
+        <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-100">
+          <h3 className="font-headline font-bold text-lg text-on-surface mb-2">Segmentación por Tipología</h3>
+          <p className="text-sm text-stone-500 mb-6">Precio/m² promedio según número de recámaras</p>
+          {macroMetrics.bedroomTypology.length === 0 ? (
+            <p className="text-sm text-stone-400">Sin datos de recámaras capturados.</p>
+          ) : (
+            <div className="space-y-4">
+              {macroMetrics.bedroomTypology.map((t) => {
+                const maxPricePerSqm = Math.max(...macroMetrics.bedroomTypology.map((x) => x.avgPricePerSqm), 1);
+                return (
+                  <div key={t.bedrooms} className="flex items-center gap-4">
+                    <div className="w-24 text-sm font-semibold text-stone-700 shrink-0">
+                      {t.bedrooms} rec.
+                    </div>
+                    <div className="flex-1 h-3 bg-stone-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-[#8cd4c8] rounded-full"
+                        style={{ width: `${(t.avgPricePerSqm / maxPricePerSqm) * 100}%` }}
+                      />
+                    </div>
+                    <div className="w-24 text-right text-sm font-bold text-[#00423c] shrink-0">
+                      {formatCompactCurrency(t.avgPricePerSqm)}
+                    </div>
+                    <div className="w-10 text-right text-xs text-stone-400 shrink-0" title="Número de anuncios">
+                      n={t.count}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-100">
+          <h3 className="font-headline font-bold text-lg text-on-surface mb-6">Impacto de Estacionamientos</h3>
+          <p className="text-sm text-stone-500 mb-4">Precio/m² promedio según cajones de estacionamiento</p>
+
+          {macroMetrics.parking1Count === 0 && macroMetrics.parking2PlusCount === 0 ? (
+            <p className="text-sm text-stone-400">Sin datos de estacionamiento capturados.</p>
+          ) : (
+            <div className="space-y-6">
+              <div>
+                <p className="text-xs font-bold text-stone-400 uppercase tracking-wider mb-1">
+                  1 Cajón {macroMetrics.parking1Count > 0 && <span className="normal-case font-medium">(n={macroMetrics.parking1Count})</span>}
+                </p>
+                <p className="text-2xl font-headline font-extrabold text-[#00423c]">
+                  {macroMetrics.parking1Count > 0 ? <>{formatCurrency(macroMetrics.avgParking1)}<span className="text-lg font-medium text-stone-500">/m²</span></> : '—'}
+                </p>
+              </div>
+              <div className="h-px bg-stone-100 w-full"></div>
+              <div>
+                <p className="text-xs font-bold text-stone-400 uppercase tracking-wider mb-1">
+                  2+ Cajones {macroMetrics.parking2PlusCount > 0 && <span className="normal-case font-medium">(n={macroMetrics.parking2PlusCount})</span>}
+                </p>
+                <p className="text-2xl font-headline font-extrabold text-[#00423c]">
+                  {macroMetrics.parking2PlusCount > 0 ? <>{formatCurrency(macroMetrics.avgParking2Plus)}<span className="text-lg font-medium text-stone-500">/m²</span></> : '—'}
+                </p>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 

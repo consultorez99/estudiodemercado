@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
 import { Filter, ArrowRight, Waves, Dumbbell, Car, Sun, Shield, TreePine, Coffee, Briefcase, Flower2, Home, CheckCircle2 } from 'lucide-react';
 import { formatPrice, formatSqm, statusColor } from '../utils/format';
+import { shrinkColoniaEffects } from '../utils/hedonic';
 import type { MarketData, Property } from '../types';
 
 const getAmenityIcon = (name: string, index: number) => {
@@ -67,6 +68,57 @@ export default function Dashboard({ data, onNavigate }: { data: MarketData, onNa
       return matchesLocation && matchesPrice && matchesStage && matchesStagnant;
     });
   }, [data.properties, selectedLocation, maxPrice, projectStage, hideStagnant]);
+
+  // Ranking de zonas por precio/m², encogido hacia el promedio general
+  // (mismo método James-Stein que el modelo hedónico) para que colonias con
+  // pocos anuncios no aparenten ser mucho más caras o baratas de lo que en
+  // realidad se puede afirmar con esa muestra.
+  const zonaRanking = useMemo(() => {
+    const byZona = new Map<string, number[]>();
+    filteredData.forEach((p) => {
+      if (p.sqm > 0) {
+        const arr = byZona.get(p.location) ?? [];
+        arr.push(p.price / p.sqm);
+        byZona.set(p.location, arr);
+      }
+    });
+
+    const zonas = Array.from(byZona.entries());
+    if (zonas.length === 0) return [];
+
+    const allValues = zonas.flatMap(([, values]) => values);
+    const globalMean = allValues.reduce((a, b) => a + b, 0) / allValues.length;
+
+    const rawEffects = zonas.map(([, values]) => {
+      const mean = values.reduce((a, b) => a + b, 0) / values.length;
+      return mean - globalMean;
+    });
+
+    // Varianza del promedio de cada zona = varianza combinada (pooled) entre
+    // zonas / n. Se usa una varianza "prestada" del conjunto en vez de la
+    // varianza propia de cada zona porque con n=1 no hay grados de libertad
+    // para estimarla, y de tomarla como infinita (la mayoría de zonas aquí
+    // tienen n=1) la mediana de varianzas se dispara y encoge TODO a 0.
+    const ssWithin = zonas.reduce((s, [, values]) => {
+      if (values.length < 2) return s;
+      const mean = values.reduce((a, b) => a + b, 0) / values.length;
+      return s + values.reduce((ss, v) => ss + (v - mean) ** 2, 0);
+    }, 0);
+    const dfWithin = zonas.reduce((s, [, values]) => s + Math.max(0, values.length - 1), 0);
+    const pooledVar = dfWithin > 0 ? ssWithin / dfWithin : 0;
+
+    const variances = zonas.map(([, values]) => pooledVar / values.length);
+
+    const shrunkEffects = shrinkColoniaEffects(rawEffects, variances);
+
+    return zonas
+      .map(([location, values], i) => ({
+        location,
+        n: values.length,
+        pricePerSqm: globalMean + shrunkEffects[i],
+      }))
+      .sort((a, b) => b.pricePerSqm - a.pricePerSqm);
+  }, [filteredData]);
 
   let totalPrice = 0;
   let totalSqm = 0;
@@ -168,6 +220,33 @@ export default function Dashboard({ data, onNavigate }: { data: MarketData, onNa
           </div>
         </label>
       </section>
+
+      {/* Zona Price/m² Ranking */}
+      {zonaRanking.length > 0 && (
+        <section className="space-y-6 print:break-inside-avoid">
+          <div>
+            <h3 className="font-headline font-bold text-2xl text-on-surface">Precio por m² por Zona</h3>
+            <p className="text-on-surface-variant text-sm font-medium mt-1">
+              Encogido hacia el promedio general en zonas con pocos anuncios, para no sobreinterpretar muestras chicas.
+            </p>
+          </div>
+          <div className="bg-surface-container-lowest rounded-xl p-6 space-y-2.5">
+            {zonaRanking.map((z) => (
+              <div key={z.location} className="flex items-center gap-3 text-sm">
+                <span className="w-40 shrink-0 truncate font-medium text-on-surface" title={z.location}>{z.location}</span>
+                <div className="flex-1 h-5 bg-surface-container-high rounded relative overflow-hidden">
+                  <div
+                    className="h-full bg-primary/70 rounded"
+                    style={{ width: `${(z.pricePerSqm / zonaRanking[0].pricePerSqm) * 100}%` }}
+                  />
+                </div>
+                <span className="w-28 text-right font-bold text-on-surface">{formatPrice(z.pricePerSqm)}</span>
+                <span className="w-12 text-right text-xs text-stone-400" title="Número de anuncios">n={z.n}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Listings Data Table */}
       <section className="space-y-6 print:break-inside-avoid">

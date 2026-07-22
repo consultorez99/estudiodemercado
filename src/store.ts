@@ -95,6 +95,12 @@ const REMOTE_KEYS: Record<string, 'market' | 'rental'> = {
 
 const updatedAtKey = (key: string) => `${key}__updatedAt`;
 
+// Timestamp de la última sync del workset a este dispositivo — se usa como
+// fallback de "última actualización" cuando las filas no traen fecha propia.
+export function loadUpdatedAt(key: string = MARKET_KEY): string | null {
+  return localStorage.getItem(updatedAtKey(key));
+}
+
 const pushTimers: Record<string, ReturnType<typeof setTimeout>> = {};
 
 function schedulePush(key: string): void {

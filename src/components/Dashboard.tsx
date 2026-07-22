@@ -1,7 +1,8 @@
 import { useState, useMemo } from 'react';
 import { Filter, ArrowRight, Waves, Dumbbell, Car, Sun, Shield, TreePine, Coffee, Briefcase, Flower2, Home, CheckCircle2 } from 'lucide-react';
-import { formatPrice, formatSqm, statusColor } from '../utils/format';
+import { formatPrice, formatMdp, formatDateLong, formatSqm, statusColor } from '../utils/format';
 import { shrinkColoniaEffects } from '../utils/hedonic';
+import { loadUpdatedAt } from '../store';
 import {
   agruparZonas,
   coincideConZona,
@@ -13,6 +14,13 @@ import {
 } from '../utils/normalizarZona';
 import ZonaCombobox, { type GrupoZona } from './ZonaCombobox';
 import type { MarketData, Property } from '../types';
+
+const median = (nums: number[]): number => {
+  if (nums.length === 0) return 0;
+  const s = [...nums].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+};
 
 const getAmenityIcon = (name: string, index: number) => {
   const props = { size: 20, className: "text-stone-400" };
@@ -55,7 +63,9 @@ export default function Dashboard({ data, onNavigate }: { data: MarketData, onNa
   const [selectedZona, setSelectedZona] = useState(ZONA_TODAS);
   const [maxPrice, setMaxPrice] = useState('All');
   const [projectStage, setProjectStage] = useState('Todos');
-  const [hideStagnant, setHideStagnant] = useState(false);
+  // Arranca encendido: por default el estudio no debe estar dominado por
+  // anuncios estancados (>180 días). Al apagarlo se avisa en el sello.
+  const [hideStagnant, setHideStagnant] = useState(true);
 
   // Agrupación por llave canónica (colonia+municipio) sobre el dataset
   // completo: alimenta el dropdown y da la llave con la que filtran ranking y
@@ -188,42 +198,76 @@ export default function Dashboard({ data, onNavigate }: { data: MarketData, onNa
       .sort((a, b) => b.pricePerSqm - a.pricePerSqm);
   }, [filteredData]);
 
-  let totalPrice = 0;
-  let totalSqm = 0;
+  const prices = filteredData.map((p) => p.price);
+  const pricePerSqmValues = filteredData.filter((p) => p.sqm > 0).map((p) => p.price / p.sqm);
+  const totalPrice = prices.reduce((a, b) => a + b, 0);
 
-  filteredData.forEach((p) => {
-    totalPrice += p.price;
-    totalSqm += p.sqm;
-  });
+  // Promedio y mediana como pareja (mismo cantidad por-anuncio) para exponer
+  // el sesgo: la media se infla con pocos anuncios muy caros; la mediana no.
+  const avgTicketNum = prices.length > 0 ? totalPrice / prices.length : 0;
+  const medianTicketNum = median(prices);
+  const avgPricePerSqm =
+    pricePerSqmValues.length > 0 ? pricePerSqmValues.reduce((a, b) => a + b, 0) / pricePerSqmValues.length : 0;
+  const medianPricePerSqm = median(pricePerSqmValues);
 
-  const avgTicketNum = filteredData.length > 0 ? totalPrice / filteredData.length : 0;
-  const pricePerSqmNum = totalSqm > 0 ? totalPrice / totalSqm : 0;
-
-  const formattedAvgTicket = avgTicketNum > 0 ? `$${(avgTicketNum / 1000000).toFixed(2)}M` : '$0';
-  const formattedPricePerSqm = new Intl.NumberFormat('es-MX', {
-    style: 'currency',
-    currency: 'MXN',
-    maximumFractionDigits: 0
-  }).format(pricePerSqmNum);
-  const formattedTotalMarketValue = totalPrice > 0 ? `$${(totalPrice / 1000000).toFixed(2)}M` : '$0';
+  // Sello de frescura. n_total = anuncios que respaldan el estudio (dataset
+  // completo, antes de los filtros de la barra). La fecha sale del máximo de
+  // importedAt de las filas.
+  // TODO: importedAt es "cuándo entró el dato a la app", no la fecha real de
+  // scrapeo. El export del scraper debería incluir fecha_scraping por anuncio;
+  // mientras tanto, si ninguna fila trae importedAt caemos al timestamp del
+  // workset exportado (última sync a este dispositivo).
+  const nTotal = data.properties.length;
+  const freshnessDate = useMemo(() => {
+    const stamps = data.properties.map((p) => p.importedAt).filter((s): s is string => !!s);
+    if (stamps.length > 0) return stamps.reduce((a, b) => (a > b ? a : b));
+    return loadUpdatedAt();
+  }, [data.properties]);
 
   return (
     <div className="px-8 py-10 space-y-11 flex-1">
+      {/* Sello de frescura */}
+      <p className="text-xs sm:text-sm text-on-surface-variant">
+        Datos: <strong className="font-bold text-on-surface">{new Intl.NumberFormat('es-MX').format(nTotal)}</strong>{' '}
+        anuncios activos · Última actualización: {formatDateLong(freshnessDate)} · Cifras en MXN
+        {!hideStagnant && (
+          <span className="text-amber-600 font-medium"> · (incluye anuncios estancados)</span>
+        )}
+      </p>
+
       {/* KPI Section */}
       <section className="grid grid-cols-1 md:grid-cols-3 gap-8 print:break-inside-avoid">
-        <div className="bg-surface-container-lowest p-6 rounded-xl border-none shadow-none flex flex-col justify-center h-32">
+        <div className="bg-surface-container-lowest p-6 rounded-xl border-none shadow-none flex flex-col justify-center min-h-32">
           <span className="text-xs font-bold uppercase tracking-widest text-on-surface-variant/60">Average Ticket</span>
-          <h2 className="text-4xl font-headline font-extrabold text-on-surface mt-2">{formattedAvgTicket}</h2>
+          <div className="flex items-end gap-4 mt-2">
+            <div>
+              <h2 className="text-3xl font-headline font-extrabold text-on-surface leading-none">{formatPrice(avgTicketNum)}</h2>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant/60">Promedio</span>
+            </div>
+            <div>
+              <p className="text-xl font-headline font-bold text-on-surface-variant leading-none">{formatPrice(medianTicketNum)}</p>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant/60">Mediana</span>
+            </div>
+          </div>
         </div>
 
-        <div className="bg-surface-container-lowest p-6 rounded-xl border-none shadow-none flex flex-col justify-center h-32">
+        <div className="bg-surface-container-lowest p-6 rounded-xl border-none shadow-none flex flex-col justify-center min-h-32">
           <span className="text-xs font-bold uppercase tracking-widest text-on-surface-variant/60">Price per m²</span>
-          <h2 className="text-4xl font-headline font-extrabold text-on-surface mt-2">{formattedPricePerSqm}</h2>
+          <div className="flex items-end gap-4 mt-2">
+            <div>
+              <h2 className="text-3xl font-headline font-extrabold text-on-surface leading-none">{formatPrice(avgPricePerSqm)}</h2>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant/60">Promedio</span>
+            </div>
+            <div>
+              <p className="text-xl font-headline font-bold text-on-surface-variant leading-none">{formatPrice(medianPricePerSqm)}</p>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant/60">Mediana</span>
+            </div>
+          </div>
         </div>
 
-        <div className="bg-surface-container-lowest p-6 rounded-xl border-none shadow-none flex flex-col justify-center h-32">
+        <div className="bg-surface-container-lowest p-6 rounded-xl border-none shadow-none flex flex-col justify-center min-h-32">
           <span className="text-xs font-bold uppercase tracking-widest text-on-surface-variant/60">Total Market Value</span>
-          <h2 className="text-4xl font-headline font-extrabold text-on-surface mt-2">{formattedTotalMarketValue}</h2>
+          <h2 className="text-4xl font-headline font-extrabold text-on-surface mt-2">{totalPrice > 0 ? formatMdp(totalPrice) : '$0'}</h2>
         </div>
       </section>
 
@@ -287,7 +331,8 @@ export default function Dashboard({ data, onNavigate }: { data: MarketData, onNa
           <div>
             <h3 className="font-headline font-bold text-2xl text-on-surface">Precio por m² por Zona</h3>
             <p className="text-on-surface-variant text-sm font-medium mt-1">
-              Encogido hacia el promedio general en zonas con pocos anuncios, para no sobreinterpretar muestras chicas.
+              Promedio por zona <strong>encogido</strong> (shrinkage) hacia el promedio general en zonas con pocos
+              anuncios, para no sobreinterpretar muestras chicas. Zonas con n&lt;3 se agrupan en “Otras zonas”.
             </p>
           </div>
           <div className="bg-surface-container-lowest rounded-xl p-6 space-y-2.5">
@@ -300,7 +345,7 @@ export default function Dashboard({ data, onNavigate }: { data: MarketData, onNa
                     style={{ width: `${(z.pricePerSqm / zonaRanking[0].pricePerSqm) * 100}%` }}
                   />
                 </div>
-                <span className="w-28 text-right font-bold text-on-surface">{formatPrice(z.pricePerSqm)}</span>
+                <span className="w-28 text-right font-bold text-on-surface" title="Promedio de precio/m² con encogimiento (shrinkage)">{formatPrice(z.pricePerSqm)}</span>
                 <span className="w-12 text-right text-xs text-stone-400" title="Número de anuncios">n={z.n}</span>
               </div>
             ))}

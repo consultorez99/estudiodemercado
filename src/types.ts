@@ -20,6 +20,9 @@ export interface Property {
   operation: Operation;
   daysOnMarket: number | null;
   importedAt: string | null; // ISO — cuándo entró el dato a la app (null en datos previos)
+  // Flag colonia_confiable del scraper: false = la colonia viene de un
+  // fallback de geocoding, no de la fuente. null = la fuente no trae el dato.
+  coloniaConfiable: boolean | null;
   url?: string;
 }
 

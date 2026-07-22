@@ -1,0 +1,8 @@
+{
+  "_doc": "Overrides manuales para strings crudos que el parser de normalizarZona.ts no puede resolver. Llave = string crudo EXACTO (tras trim); valor = { colonia, municipio, confiable? }. Las llaves que empiezan con '_' se ignoran. Agrega entradas solo cuando el parser falle de verdad — no dupliques lo que ya resuelve solo. Tras editar, regenera el mapeo con: npm run mapeo:zonas.",
+  "_caso_jesus_maria_centro": "El sufijo del string dice 'Aguascalientes, Aguascalientes' (duplicación estado/capital de la fuente), pero Jesús María Centro está en el municipio de Jesús María — el parser no puede saberlo.",
+  "Jesús María Centro, Aguascalientes, Aguascalientes": {
+    "colonia": "Jesús María Centro",
+    "municipio": "Jesús María"
+  }
+}

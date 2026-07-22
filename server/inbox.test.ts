@@ -19,6 +19,7 @@ const listing = (overrides: Partial<RawListing> = {}): RawListing => ({
   status: null,
   operation: 'venta',
   daysOnMarket: null,
+  coloniaConfiable: null,
   ...overrides,
 });
 

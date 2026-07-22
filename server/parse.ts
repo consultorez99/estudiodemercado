@@ -18,6 +18,8 @@ export interface RawListing {
   status: 'Preventa' | 'Nuevo' | 'Usado' | null;
   operation: 'venta' | 'renta';
   daysOnMarket: number | null;
+  // Flag colonia_confiable del scraper (0/1); null si la fuente no lo trae.
+  coloniaConfiable: boolean | null;
   url?: string;
 }
 
@@ -38,6 +40,13 @@ export const toNumOrNull = (v: unknown): number | null => {
   if (v == null || v === '') return null;
   const n = Number(String(v).replace(/[^0-9.]/g, ''));
   return Number.isFinite(n) ? n : null;
+};
+
+// Acepta boolean, 0/1 del scraper o strings ("0", "false").
+export const toBoolOrNull = (v: unknown): boolean | null => {
+  if (v == null || v === '') return null;
+  if (typeof v === 'boolean') return v;
+  return !(v === 0 || v === '0' || v === 'false');
 };
 
 // Tolerant parse: strips code fences and tries to recover a truncated array.
@@ -82,6 +91,7 @@ export function normalizeListing(item: any): RawListing | null {
     status,
     operation: item?.operation === 'renta' ? 'renta' : 'venta',
     daysOnMarket: Number.isFinite(item?.daysOnMarket) ? item.daysOnMarket : null,
+    coloniaConfiable: toBoolOrNull(item?.colonia_confiable ?? item?.coloniaConfiable),
     url: item?.url ? String(item.url) : undefined,
   };
   // Drop rows with no usable price — they pollute every average downstream.

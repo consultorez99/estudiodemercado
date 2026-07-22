@@ -39,10 +39,18 @@ describe('migrateProperty', () => {
       operation: 'renta',
       daysOnMarket: 45,
       importedAt: '2026-07-02T12:00:00.000Z',
+      coloniaConfiable: true,
       url: 'https://x.mx/1',
     };
     const p = migrateProperty(modern);
     expect(p).toEqual(modern);
+  });
+
+  it('acepta colonia_confiable del scraper como 0/1 y lo deja null si falta', () => {
+    expect(migrateProperty({ price: 1, colonia_confiable: 0 }).coloniaConfiable).toBe(false);
+    expect(migrateProperty({ price: 1, colonia_confiable: 1 }).coloniaConfiable).toBe(true);
+    expect(migrateProperty({ price: 1, coloniaConfiable: false }).coloniaConfiable).toBe(false);
+    expect(migrateProperty({ price: 1 }).coloniaConfiable).toBeNull();
   });
 
   it('los datos previos sin fecha de importación quedan con null', () => {

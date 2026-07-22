@@ -23,6 +23,13 @@ const toNumOrNull = (v: unknown): number | null => {
   return n === 0 && String(v).trim() !== '0' ? null : n;
 };
 
+// Acepta boolean, 0/1 del scraper o strings ("0", "false").
+const toBoolOrNull = (v: unknown): boolean | null => {
+  if (v == null || v === '') return null;
+  if (typeof v === 'boolean') return v;
+  return !(v === 0 || v === '0' || v === 'false');
+};
+
 const STATUSES: PropertyStatus[] = ['Preventa', 'Nuevo', 'Usado'];
 
 export function migrateProperty(raw: any, fallbackId = 0): Property {
@@ -42,6 +49,7 @@ export function migrateProperty(raw: any, fallbackId = 0): Property {
     operation: raw?.operation === 'renta' ? 'renta' : 'venta',
     daysOnMarket: typeof raw?.daysOnMarket === 'number' ? raw.daysOnMarket : null,
     importedAt: typeof raw?.importedAt === 'string' ? raw.importedAt : null,
+    coloniaConfiable: toBoolOrNull(raw?.coloniaConfiable ?? raw?.colonia_confiable),
     url: raw?.url ? String(raw.url) : undefined,
   };
 }

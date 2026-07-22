@@ -12,6 +12,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
+    "mapeo:zonas": "tsx scripts/generar-mapeo-zonas.ts",
     "test": "vitest run"
   },
   "dependencies": {

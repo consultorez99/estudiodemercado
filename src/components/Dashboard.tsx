@@ -2,6 +2,15 @@ import { useState, useMemo } from 'react';
 import { Filter, ArrowRight, Waves, Dumbbell, Car, Sun, Shield, TreePine, Coffee, Briefcase, Flower2, Home, CheckCircle2 } from 'lucide-react';
 import { formatPrice, formatSqm, statusColor } from '../utils/format';
 import { shrinkColoniaEffects } from '../utils/hedonic';
+import {
+  agruparZonas,
+  coincideConZona,
+  etiquetaOtras,
+  zonaDeFila,
+  ZONA_TODAS,
+  type OtrasZonas,
+  type ZonaAgrupada,
+} from '../utils/normalizarZona';
 import type { MarketData, Property } from '../types';
 
 const getAmenityIcon = (name: string, index: number) => {
@@ -42,19 +51,48 @@ const getAmenityIcon = (name: string, index: number) => {
 };
 
 export default function Dashboard({ data, onNavigate }: { data: MarketData, onNavigate: (view: string) => void }) {
-  const [selectedLocation, setSelectedLocation] = useState('All');
+  const [selectedZona, setSelectedZona] = useState(ZONA_TODAS);
   const [maxPrice, setMaxPrice] = useState('All');
   const [projectStage, setProjectStage] = useState('Todos');
   const [hideStagnant, setHideStagnant] = useState(false);
 
-  const uniqueLocations = useMemo(() => {
-    const locations = new Set(data.properties.map((p) => p.location));
-    return ['All', ...Array.from(locations)] as string[];
+  // Agrupación por llave canónica (colonia+municipio) sobre el dataset
+  // completo: alimenta el dropdown y da la llave con la que filtran ranking y
+  // métricas. Las filas no confiables (parser o flag del scraper) van al
+  // bucket "Otras zonas de {municipio} (ubicación aproximada)".
+  const agrupacion = useMemo(() => {
+    const a = agruparZonas(data.properties);
+    console.info(
+      `[zonas] ${a.crudosNoConfiables} de ${a.totalCrudos} ubicaciones crudas no confiables → bucket "Otras zonas (ubicación aproximada)"`,
+    );
+    return a;
   }, [data.properties]);
+
+  // Opciones del dropdown agrupadas por municipio (el bucket "Otras zonas" al
+  // final de cada grupo). Las zonas con n<3 sí se listan individualmente aquí;
+  // solo el ranking las colapsa.
+  const gruposZona = useMemo(() => {
+    const porMunicipio = new Map<string, { municipio: string; zonas: ZonaAgrupada<Property>[]; otras: OtrasZonas<Property> | null }>();
+    const grupoDe = (municipio: string) => {
+      let g = porMunicipio.get(municipio);
+      if (!g) {
+        g = { municipio, zonas: [], otras: null };
+        porMunicipio.set(municipio, g);
+      }
+      return g;
+    };
+    agrupacion.zonas.forEach((z) => grupoDe(z.municipio).zonas.push(z));
+    agrupacion.otras.forEach((o) => (grupoDe(o.municipio).otras = o));
+    const total = (g: { zonas: ZonaAgrupada<Property>[]; otras: OtrasZonas<Property> | null }) =>
+      g.zonas.reduce((s, z) => s + z.n, 0) + (g.otras?.n ?? 0);
+    return [...porMunicipio.values()]
+      .map((g) => ({ ...g, zonas: [...g.zonas].sort((a, b) => a.colonia.localeCompare(b.colonia)) }))
+      .sort((a, b) => total(b) - total(a));
+  }, [agrupacion]);
 
   const filteredData = useMemo(() => {
     return data.properties.filter((p) => {
-      const matchesLocation = selectedLocation === 'All' || p.location === selectedLocation;
+      const matchesZona = coincideConZona(p, selectedZona);
 
       let matchesPrice = true;
       if (maxPrice !== 'All') {
@@ -65,31 +103,48 @@ export default function Dashboard({ data, onNavigate }: { data: MarketData, onNa
       const matchesStage = projectStage === 'Todos' || p.status === projectStage;
       const matchesStagnant = hideStagnant ? (p.daysOnMarket === null || p.daysOnMarket <= 180) : true;
 
-      return matchesLocation && matchesPrice && matchesStage && matchesStagnant;
+      return matchesZona && matchesPrice && matchesStage && matchesStagnant;
     });
-  }, [data.properties, selectedLocation, maxPrice, projectStage, hideStagnant]);
+  }, [data.properties, selectedZona, maxPrice, projectStage, hideStagnant]);
 
   // Ranking de zonas por precio/m², encogido hacia el promedio general
   // (mismo método James-Stein que el modelo hedónico) para que colonias con
   // pocos anuncios no aparenten ser mucho más caras o baratas de lo que en
-  // realidad se puede afirmar con esa muestra.
+  // realidad se puede afirmar con esa muestra. Solo entran filas con ubicación
+  // confiable; las zonas canónicas con n<3 se colapsan en "Otras zonas de
+  // {municipio}" (el dropdown sí las lista individualmente).
   const zonaRanking = useMemo(() => {
-    const byZona = new Map<string, number[]>();
+    const porLlave = new Map<string, { etiqueta: string; municipio: string; values: number[] }>();
     filteredData.forEach((p) => {
-      if (p.sqm > 0) {
-        const arr = byZona.get(p.location) ?? [];
-        arr.push(p.price / p.sqm);
-        byZona.set(p.location, arr);
+      if (p.sqm <= 0) return;
+      const z = zonaDeFila(p);
+      if (!z.confiable) return;
+      let g = porLlave.get(z.llave);
+      if (!g) {
+        g = {
+          etiqueta: z.municipio === 'Aguascalientes' ? z.colonia : `${z.colonia} · ${z.municipio}`,
+          municipio: z.municipio,
+          values: [],
+        };
+        porLlave.set(z.llave, g);
       }
+      g.values.push(p.price / p.sqm);
     });
 
-    const zonas = Array.from(byZona.entries());
+    const zonas: { etiqueta: string; values: number[] }[] = [];
+    const restos = new Map<string, number[]>();
+    for (const g of porLlave.values()) {
+      if (g.values.length >= 3) zonas.push(g);
+      else restos.set(g.municipio, [...(restos.get(g.municipio) ?? []), ...g.values]);
+    }
+    for (const [municipio, values] of restos) zonas.push({ etiqueta: etiquetaOtras(municipio), values });
+
     if (zonas.length === 0) return [];
 
-    const allValues = zonas.flatMap(([, values]) => values);
+    const allValues = zonas.flatMap(({ values }) => values);
     const globalMean = allValues.reduce((a, b) => a + b, 0) / allValues.length;
 
-    const rawEffects = zonas.map(([, values]) => {
+    const rawEffects = zonas.map(({ values }) => {
       const mean = values.reduce((a, b) => a + b, 0) / values.length;
       return mean - globalMean;
     });
@@ -99,21 +154,21 @@ export default function Dashboard({ data, onNavigate }: { data: MarketData, onNa
     // varianza propia de cada zona porque con n=1 no hay grados de libertad
     // para estimarla, y de tomarla como infinita (la mayoría de zonas aquí
     // tienen n=1) la mediana de varianzas se dispara y encoge TODO a 0.
-    const ssWithin = zonas.reduce((s, [, values]) => {
+    const ssWithin = zonas.reduce((s, { values }) => {
       if (values.length < 2) return s;
       const mean = values.reduce((a, b) => a + b, 0) / values.length;
       return s + values.reduce((ss, v) => ss + (v - mean) ** 2, 0);
     }, 0);
-    const dfWithin = zonas.reduce((s, [, values]) => s + Math.max(0, values.length - 1), 0);
+    const dfWithin = zonas.reduce((s, { values }) => s + Math.max(0, values.length - 1), 0);
     const pooledVar = dfWithin > 0 ? ssWithin / dfWithin : 0;
 
-    const variances = zonas.map(([, values]) => pooledVar / values.length);
+    const variances = zonas.map(({ values }) => pooledVar / values.length);
 
     const shrunkEffects = shrinkColoniaEffects(rawEffects, variances);
 
     return zonas
-      .map(([location, values], i) => ({
-        location,
+      .map(({ etiqueta, values }, i) => ({
+        etiqueta,
         n: values.length,
         pricePerSqm: globalMean + shrunkEffects[i],
       }))
@@ -181,12 +236,20 @@ export default function Dashboard({ data, onNavigate }: { data: MarketData, onNa
         <div className="flex items-center gap-4 w-full sm:w-auto">
           <span className="text-xs font-bold uppercase tracking-wider text-stone-500">Zona:</span>
           <select
-            value={selectedLocation}
-            onChange={(e) => setSelectedLocation(e.target.value)}
+            value={selectedZona}
+            onChange={(e) => setSelectedZona(e.target.value)}
             className="bg-surface border border-stone-200 rounded-lg px-3 py-1.5 text-sm font-medium text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/50"
           >
-            {uniqueLocations.map(loc => (
-              <option key={loc} value={loc}>{loc === 'All' ? 'Todas las zonas' : loc}</option>
+            <option value={ZONA_TODAS}>Todas las zonas</option>
+            {gruposZona.map((g) => (
+              <optgroup key={g.municipio} label={g.municipio}>
+                {g.zonas.map((z) => (
+                  <option key={z.llave} value={z.llave}>{z.colonia} ({z.n})</option>
+                ))}
+                {g.otras && (
+                  <option value={g.otras.llave}>{g.otras.etiqueta} ({g.otras.n})</option>
+                )}
+              </optgroup>
             ))}
           </select>
         </div>
@@ -232,8 +295,8 @@ export default function Dashboard({ data, onNavigate }: { data: MarketData, onNa
           </div>
           <div className="bg-surface-container-lowest rounded-xl p-6 space-y-2.5">
             {zonaRanking.map((z) => (
-              <div key={z.location} className="flex items-center gap-3 text-sm">
-                <span className="w-40 shrink-0 truncate font-medium text-on-surface" title={z.location}>{z.location}</span>
+              <div key={z.etiqueta} className="flex items-center gap-3 text-sm">
+                <span className="w-40 shrink-0 truncate font-medium text-on-surface" title={z.etiqueta}>{z.etiqueta}</span>
                 <div className="flex-1 h-5 bg-surface-container-high rounded relative overflow-hidden">
                   <div
                     className="h-full bg-primary/70 rounded"

@@ -11,6 +11,7 @@ import {
   type OtrasZonas,
   type ZonaAgrupada,
 } from '../utils/normalizarZona';
+import ZonaCombobox, { type GrupoZona } from './ZonaCombobox';
 import type { MarketData, Property } from '../types';
 
 const getAmenityIcon = (name: string, index: number) => {
@@ -89,6 +90,18 @@ export default function Dashboard({ data, onNavigate }: { data: MarketData, onNa
       .map((g) => ({ ...g, zonas: [...g.zonas].sort((a, b) => a.colonia.localeCompare(b.colonia)) }))
       .sort((a, b) => total(b) - total(a));
   }, [agrupacion]);
+
+  const gruposCombobox: GrupoZona[] = useMemo(
+    () =>
+      gruposZona.map((g) => ({
+        municipio: g.municipio,
+        opciones: [
+          ...g.zonas.map((z) => ({ value: z.llave, label: z.colonia, n: z.n })),
+          ...(g.otras ? [{ value: g.otras.llave, label: g.otras.etiqueta, n: g.otras.n }] : []),
+        ],
+      })),
+    [gruposZona],
+  );
 
   const filteredData = useMemo(() => {
     return data.properties.filter((p) => {
@@ -235,23 +248,7 @@ export default function Dashboard({ data, onNavigate }: { data: MarketData, onNa
 
         <div className="flex items-center gap-4 w-full sm:w-auto">
           <span className="text-xs font-bold uppercase tracking-wider text-stone-500">Zona:</span>
-          <select
-            value={selectedZona}
-            onChange={(e) => setSelectedZona(e.target.value)}
-            className="bg-surface border border-stone-200 rounded-lg px-3 py-1.5 text-sm font-medium text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/50"
-          >
-            <option value={ZONA_TODAS}>Todas las zonas</option>
-            {gruposZona.map((g) => (
-              <optgroup key={g.municipio} label={g.municipio}>
-                {g.zonas.map((z) => (
-                  <option key={z.llave} value={z.llave}>{z.colonia} ({z.n})</option>
-                ))}
-                {g.otras && (
-                  <option value={g.otras.llave}>{g.otras.etiqueta} ({g.otras.n})</option>
-                )}
-              </optgroup>
-            ))}
-          </select>
+          <ZonaCombobox grupos={gruposCombobox} value={selectedZona} onChange={setSelectedZona} />
         </div>
 
         <div className="flex items-center gap-4 w-full sm:w-auto">

@@ -3,3 +3,5 @@ requests>=2.31
 beautifulsoup4>=4.12
 lxml>=5.0
 curl_cffi>=0.7   # impersona el fingerprint TLS de Chrome (bypass Cloudflare en inmuebles24)
+rapidfuzz>=3.0   # fuzzy match de colonias contra el catálogo canónico (normalizador_colonia.py)
+pyshp>=2.3       # OPCIONAL: solo para geojson_a_shapefile.py (escribir .shp/.dbf/.shx)

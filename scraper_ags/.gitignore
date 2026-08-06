@@ -9,3 +9,6 @@ listings_*.csv
 /*.html
 Prediccion_Vivienda_ML.ipynb
 scatter_modelos_ags.png
+
+# Cache del DENUE (INEGI) — regenerable con geocodificar_colonias.py --descargar
+cache/

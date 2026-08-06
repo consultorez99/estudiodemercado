@@ -77,6 +77,9 @@ export_con_flag.py         -> listings_modelo.csv (con colonia_confiable, --solo
 export_para_app.py         -> listings_para_app.csv (schema TrainingRow de la app)
 export_para_modelo.py      -> listings_limpio.csv (export base original)
 build_notebook.py          genera Prediccion_Vivienda_ML.ipynb
+normalizador_colonia.py    normaliza la colonia cruda contra colonias_canonicas.json
+geocodificar_colonias.py   -> src/utils/colonias_centroides.json (centroides DENUE/INEGI)
+geojson_a_shapefile.py     GeoJSON exportado por la app -> shapefile (.shp) en ZIP
 extension/                 extensión Chrome MV3 del puente (fallback)
 bridge_capture.py          captura HTML de una URL vía el puente
 bridge_selftest.py         prueba el protocolo del puente sin Chrome
@@ -107,6 +110,38 @@ Si el puente no está y `curl_cffi` es bloqueado, ese portal se omite con aviso 
 - **App:** el componente `HedonicValuation` de la app TS calibra en el navegador desde
   un CSV. `export_para_app.py` genera `listings_para_app.csv` con el schema exacto que
   importa (pega el **texto crudo**, no celdas de Excel). Ver detalle en el historial del proyecto.
+
+## Exportación geoespacial (SIG)
+
+Los anuncios **no traen coordenadas** y la base no tiene código postal, así que lo único
+ubicable con dato real es la **colonia**. El pipeline es:
+
+```bash
+npm run mapeo:zonas                            # 1. lista de zonas canónicas (raíz del repo)
+python geocodificar_colonias.py --descargar    # 2. centroides desde el DENUE (INEGI, 6.8 MB)
+# 3. en la app: "Exportar GeoJSON (zonas)" -> Estudio_Mercado_Ags_zonas_AAAA-MM-DD.geojson
+python geojson_a_shapefile.py <ese .geojson>   # 4. opcional: .shp en ZIP (requiere pyshp)
+```
+
+El centroide de cada colonia es la **mediana** de las coordenadas de los establecimientos
+del DENUE en ese asentamiento: un punto real dentro de la colonia, no el centroide del
+polígono catastral (ese dato no es público a nivel colonia) y **no** la ubicación del
+inmueble. Cada punto exportado declara `precision_geo`, `metodo_geo`, `fuente_geo` y con
+cuántos establecimientos se calculó.
+
+El catálogo trae **los 1,558 asentamientos del DENUE en el estado**, no solo las colonias ya
+vistas: así una colonia que aparezca por primera vez en un workset futuro ya tiene centroide
+sin volver a correr el pipeline. De las 218 zonas conocidas resuelve 162 (74%, el 83% de los
+anuncios); sobre el workset semilla eso da 89% de los anuncios ubicados.
+
+Las zonas sin centroide **no se exportan con coordenadas aproximadas** — quedan fuera del
+archivo y se listan en `metadata.zonas_sin_centroide` (y en un CSV dentro del ZIP del
+shapefile). Para arreglar una a mano, agrégala a `centroides` en
+`src/utils/colonias_centroides.json` con `"fuente": "manual"`: el script nunca sobrescribe
+esas entradas.
+
+El catálogo pesa ~650 KB, así que `src/utils/geo.ts` lo carga con `import()` dinámico: queda
+en su propio chunk y solo se descarga al exportar.
 
 ## Automatización
 

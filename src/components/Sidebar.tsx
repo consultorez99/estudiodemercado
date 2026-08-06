@@ -1,6 +1,7 @@
-import { LayoutDashboard, Building2, TrendingUp, Archive, HelpCircle, LogOut, Sparkles, FileText, Printer, X, Trash2, AlertTriangle, LineChart, Percent, Calculator } from 'lucide-react';
+import { LayoutDashboard, Building2, TrendingUp, Archive, HelpCircle, LogOut, Sparkles, FileText, Printer, X, Trash2, AlertTriangle, LineChart, Percent, Calculator, Globe2 } from 'lucide-react';
 import { useState } from 'react';
 import type { MarketData, Property } from '../types';
+import { estudioAGeoJSON } from '../utils/geo';
 
 interface SidebarProps {
   currentView: string;
@@ -17,6 +18,56 @@ interface SidebarProps {
 export default function Sidebar({ currentView, onViewChange, data, onPrint, isOpen, onClose, isOutliersExcluded, onToggleOutliers, onClearData }: SidebarProps) {
   const [isGenerating, setIsGenerating] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const [avisoGeo, setAvisoGeo] = useState<string | null>(null);
+
+  const descargar = (contenido: string, nombre: string, mime: string) => {
+    const blob = new Blob([contenido], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.setAttribute('href', url);
+    link.setAttribute('download', nombre);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  // Exporta el estudio como capa SIG: un punto por zona (colonia + municipio),
+  // no por anuncio — los anuncios no traen coordenadas. Las zonas sin centroide
+  // conocido quedan fuera del archivo a propósito y se avisan aquí; ver
+  // src/utils/geo.ts.
+  const exportarGeoJSON = async () => {
+    setIsGenerating(true);
+    try {
+      const geo = await estudioAGeoJSON(data?.properties || []);
+      const fecha = new Date().toISOString().slice(0, 10);
+      descargar(
+        JSON.stringify(geo, null, 2),
+        `Estudio_Mercado_Ags_zonas_${fecha}.geojson`,
+        'application/geo+json',
+      );
+      const suma = (motivo: string) =>
+        geo.metadata.zonas_sin_centroide
+          .filter((z) => z.motivo === motivo)
+          .reduce((t, z) => t + z.n_anuncios, 0);
+      const sinCentroide = suma('sin_centroide');
+      const sinColonia = suma('zona_no_identificada');
+      setAvisoGeo(
+        [
+          `${geo.metadata.zonas_exportadas} zonas · ${geo.metadata.anuncios_exportados} anuncios exportados`,
+          sinCentroide > 0 ? `${sinCentroide} en colonias sin centroide conocido` : '',
+          sinColonia > 0 ? `${sinColonia} sin colonia identificable` : '',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      );
+    } catch (error) {
+      console.error('Error exportando GeoJSON:', error);
+      setAvisoGeo('No se pudo generar el GeoJSON.');
+    } finally {
+      setIsGenerating(false);
+    }
+  };
 
   const exportToExcel = () => {
     setIsGenerating(true);
@@ -59,15 +110,8 @@ export default function Sidebar({ currentView, onViewChange, data, onPrint, isOp
       });
 
       const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\n');
-      
-      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.setAttribute('href', url);
-      link.setAttribute('download', 'Estudio_Mercado_Ags_Norte.csv');
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+
+      descargar(csvContent, 'Estudio_Mercado_Ags_Norte.csv', 'text/csv;charset=utf-8;');
     } catch (error) {
       console.error("Error exporting to Excel:", error);
     } finally {
@@ -148,6 +192,16 @@ export default function Sidebar({ currentView, onViewChange, data, onPrint, isOp
         >
           {isGenerating ? 'Generating...' : 'Generate Report (Excel)'}
         </button>
+        <button
+          onClick={exportarGeoJSON}
+          disabled={isGenerating}
+          className="w-full bg-white border-2 border-[#00423c] text-[#00423c] py-2.5 rounded-xl font-bold text-sm hover:bg-stone-50 transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
+          title="Capa para SIG: un punto por colonia (centroide DENUE/INEGI), con las métricas de la zona"
+        >
+          <Globe2 size={16} />
+          Exportar GeoJSON (zonas)
+        </button>
+        {avisoGeo && <p className="text-[11px] text-stone-500 leading-snug">{avisoGeo}</p>}
         <button
           onClick={onPrint || (() => window.print())}
           className="w-full bg-white border-2 border-[#00423c] text-[#00423c] py-2.5 rounded-xl font-bold text-sm hover:bg-stone-50 transition-colors flex items-center justify-center gap-2"

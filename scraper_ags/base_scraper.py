@@ -29,6 +29,8 @@ from typing import Dict, List, Optional
 
 import requests
 
+from texto_utils import sanear_texto
+
 # ── Rutas base ────────────────────────────────────────────────────────────────
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_DB = os.path.join(BASE_DIR, "listings_ags.db")
@@ -223,6 +225,9 @@ class BaseScraper:
             return "dup"
 
         now = datetime.now(timezone.utc).astimezone()
+        # Saneo defensivo de codificación en el punto de persistencia: todo campo de
+        # texto libre pasa por reparar_mojibake antes de tocar la DB, así ningún
+        # portal introduce "Jes√∫s Mar√≠a" en el origen (ver texto_utils.py).
         row = {
             "precio": rec.get("precio"),
             "area_construida": rec.get("area_construida"),
@@ -230,11 +235,11 @@ class BaseScraper:
             "pisos": rec.get("pisos"),
             "banos": rec.get("banos"),
             "area_lote": rec.get("area_lote"),
-            "colonia": rec.get("colonia"),
-            "zona": rec.get("zona"),
+            "colonia": sanear_texto(rec.get("colonia")),
+            "zona": sanear_texto(rec.get("zona")),
             "tipo": rec.get("tipo"),
             "operacion": rec.get("operacion"),
-            "descripcion_corta": rec.get("descripcion_corta"),
+            "descripcion_corta": sanear_texto(rec.get("descripcion_corta")),
             "url_fuente": url,
             "fuente": self.fuente,
             "anio_scraping": now.year,

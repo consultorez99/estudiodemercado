@@ -3,8 +3,8 @@
 // Cap Rate y Valuación — y siempre está a la vista cuál es (antes cada pantalla
 // aplicaba su propio criterio en silencio).
 
-import { useMemo } from 'react';
-import { Filter, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Filter, X, AlertTriangle, ChevronDown, ChevronUp } from 'lucide-react';
 import ZonaCombobox, { type GrupoZona } from './ZonaCombobox';
 import { agruparZonas, type OtrasZonas, type ZonaAgrupada } from '../utils/normalizarZona';
 import {
@@ -14,7 +14,8 @@ import {
   type EtapaFiltro,
   type FiltrosEstudio,
 } from '../utils/filtros';
-import { formatEntero } from '../utils/format';
+import { formatEntero, formatPrice } from '../utils/format';
+import type { Atipico } from '../utils/atipicos';
 import type { Property } from '../types';
 
 const TOPES_PRECIO = [3_000_000, 5_000_000, 7_000_000, 10_000_000];
@@ -24,9 +25,19 @@ interface Props {
   mostrados: number; // cuántos anuncios sobreviven al recorte
   filtros: FiltrosEstudio;
   onChange: (f: FiltrosEstudio) => void;
+  atipicos: Atipico[];
+  atipicosExcluidos: boolean;
 }
 
-export default function FiltrosBar({ dataset, mostrados, filtros, onChange }: Props) {
+export default function FiltrosBar({
+  dataset,
+  mostrados,
+  filtros,
+  onChange,
+  atipicos,
+  atipicosExcluidos,
+}: Props) {
+  const [verAtipicos, setVerAtipicos] = useState(false);
   // Opciones de zona agrupadas por municipio, del dataset completo (no del
   // filtrado: si no, al elegir una zona el resto desaparecería del combobox).
   const gruposCombobox: GrupoZona[] = useMemo(() => {
@@ -133,6 +144,17 @@ export default function FiltrosBar({ dataset, mostrados, filtros, onChange }: Pr
         {!filtros.ocultarEstancados && (
           <span className="text-amber-600 font-medium">· incluye anuncios estancados</span>
         )}
+        {atipicos.length > 0 && (
+          <button
+            onClick={() => setVerAtipicos((v) => !v)}
+            className="flex items-center gap-1 font-medium text-amber-700 hover:opacity-70 transition-opacity"
+          >
+            <AlertTriangle size={13} />
+            {atipicos.length} atípico{atipicos.length === 1 ? '' : 's'}{' '}
+            {atipicosExcluidos ? 'excluido' : 'detectado'}{atipicos.length === 1 ? '' : 's'}
+            {verAtipicos ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+          </button>
+        )}
         {hayFiltrosActivos(filtros) && (
           <button
             onClick={() => onChange({ ...FILTROS_INICIALES, ocultarEstancados: filtros.ocultarEstancados })}
@@ -143,6 +165,34 @@ export default function FiltrosBar({ dataset, mostrados, filtros, onChange }: Pr
         )}
       </div>
 
+      {/* Lista de atípicos: el recorte tiene que poder justificarse caso por
+          caso en el informe, no ser un interruptor que mueve las cifras. */}
+      {verAtipicos && atipicos.length > 0 && (
+        <div className="px-4 py-3 border-t border-stone-100 bg-amber-50/40">
+          <p className="text-xs text-on-surface-variant mb-2">
+            {atipicosExcluidos
+              ? 'Estos anuncios están FUERA del análisis (interruptor "Excluir atípicos" activo):'
+              : 'Estos anuncios se ven anómalos pero SIGUEN dentro del análisis. Actívalos con "Excluir atípicos" en la barra lateral:'}
+          </p>
+          <div className="max-h-52 overflow-y-auto space-y-1.5">
+            {atipicos.map(({ property, precioM2, detalle }) => (
+              <div key={property.id} className="flex items-baseline gap-2 text-xs">
+                <span className="font-mono text-stone-400 w-10 shrink-0">#{property.id}</span>
+                <span className="font-medium text-on-surface truncate max-w-[14rem]" title={property.location}>
+                  {property.location}
+                </span>
+                <span className="text-stone-500 shrink-0">
+                  {formatPrice(property.price)} / {property.sqm} m² ={' '}
+                  <strong className="text-amber-700">{formatPrice(precioM2)}/m²</strong>
+                </span>
+                <span className="text-stone-500 truncate" title={detalle}>
+                  — {detalle}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </section>
   );
 }

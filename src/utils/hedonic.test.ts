@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { calibrate, predict, contributions, shrinkColoniaEffects, featuresDe, DEMO_MODEL, NUMERIC_FEATURES, type TrainingRow, type HedonicModel } from './hedonic';
+import { calibrate, predict, contributions, shrinkColoniaEffects, featuresDe, rangoEstimado, DEMO_MODEL, NUMERIC_FEATURES, type TrainingRow, type HedonicModel } from './hedonic';
 
 // Genera filas sintéticas desde un modelo lineal conocido (sin ruido), para
 // verificar que calibrate() recupera los coeficientes.
@@ -411,5 +411,30 @@ describe('compatibilidad con modelos guardados', () => {
   it('un modelo sin features_usadas usa las seis variables', () => {
     const { features_usadas, ...viejo } = DEMO_MODEL;
     expect(featuresDe(viejo as HedonicModel)).toEqual(NUMERIC_FEATURES);
+  });
+});
+
+describe('rangoEstimado', () => {
+  it('deriva la banda del MnAPE del modelo', () => {
+    const model = { ...DEMO_MODEL, calidad: { r2: 0.9, rmse: 1000, mnape: 0.22, n_observaciones: 20 } };
+    const r = rangoEstimado(1_000_000, model);
+    expect(r).not.toBeNull();
+    expect(r!.min).toBeCloseTo(780_000, 0);
+    expect(r!.max).toBeCloseTo(1_220_000, 0);
+    expect(r!.mnape).toBe(0.22);
+  });
+
+  it('devuelve null cuando no hay error medido o el precio no es válido', () => {
+    const sinMnape = { ...DEMO_MODEL, calidad: { r2: 0, rmse: 0, mnape: 0, n_observaciones: 0 } };
+    expect(rangoEstimado(1_000_000, sinMnape)).toBeNull();
+    expect(rangoEstimado(0, DEMO_MODEL)).toBeNull();
+  });
+
+  it('la banda de un modelo calibrado con datos reales no es simbólica', () => {
+    // Con el inventario real el MnAPE ronda 20 %: la banda debe ser ancha, que
+    // es justo la información que faltaba junto al número de 7 cifras.
+    const model = { ...DEMO_MODEL, calidad: { r2: 0.67, rmse: 900_000, mnape: 0.2, n_observaciones: 60 } };
+    const r = rangoEstimado(3_800_000, model)!;
+    expect(r.max - r.min).toBeGreaterThan(1_000_000);
   });
 });

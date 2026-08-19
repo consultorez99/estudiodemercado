@@ -221,6 +221,24 @@ export function predict(prop: PropertyFeatures, model: HedonicModel): { precio: 
   return { precio, coloniaCalibrada };
 }
 
+// Rango típico del estimado, derivado del MnAPE del conjunto de PRUEBA.
+//
+// MnAPE es la MEDIANA del error porcentual absoluto out-of-sample, así que la
+// lectura es literal y verificable: la mitad de los estimados del modelo caen
+// dentro de esta banda. No es un intervalo de confianza formal (eso exigiría la
+// varianza de predicción de la regresión, y con el forest encima ya no hay una
+// forma cerrada), y por eso se rotula como "rango típico de error" y no como
+// "95 % de confianza".
+//
+// Sin esto el usuario ve "$3,807,610" —siete cifras significativas— sobre un
+// modelo cuyo error mediano es del 22 %. La precisión aparente del número es la
+// que engaña, no el número.
+export function rangoEstimado(precio: number, model: HedonicModel): { min: number; max: number; mnape: number } | null {
+  const mnape = model.calidad?.mnape;
+  if (!Number.isFinite(mnape) || mnape <= 0 || precio <= 0) return null;
+  return { min: precio * (1 - mnape), max: precio * (1 + mnape), mnape };
+}
+
 // Aporte de cada componente al precio (para desglose tipo waterfall). En ambas
 // escalas se cumple que base + Σ(value) == precio predicho, así que el
 // waterfall sigue cuadrando exactamente.

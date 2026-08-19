@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Calculator, Database, RotateCcw, CheckCircle2, AlertCircle, AlertTriangle, MapPin, PackageOpen } from 'lucide-react';
 import {
-  predict, contributions, calibrate, featuresDe, DEMO_MODEL, NUMERIC_FEATURES,
+  predict, contributions, calibrate, featuresDe, rangoEstimado, DEMO_MODEL, NUMERIC_FEATURES,
   type HedonicModel, type NumericFeature, type PropertyFeatures, type TrainingRow,
 } from '../utils/hedonic';
 import type { MarketData, Property } from '../types';
@@ -163,6 +163,7 @@ export default function HedonicValuation({ data }: { data?: MarketData }) {
 
   const { precio: estimate, coloniaCalibrada } = predict(propFeatures, model);
   const breakdown = contributions(propFeatures, model);
+  const rango = rangoEstimado(estimate, model);
 
   // Solo las variables que el modelo activo realmente estima. Las demás se
   // ocultan: moverlas no cambiaba nada y hacían creer que sí (ver hedonic.ts).
@@ -352,6 +353,20 @@ export default function HedonicValuation({ data }: { data?: MarketData }) {
           <div className="p-5 rounded-xl bg-[#00423c]/5 border border-[#00423c]/10">
             <p className="text-xs font-bold text-stone-500 uppercase tracking-wider mb-1">Precio estimado</p>
             <p className="text-4xl font-headline font-extrabold text-[#00423c]">{fmtMXN(estimate)}</p>
+            {rango && (
+              <p className="text-sm text-stone-600 mt-1.5">
+                Rango típico:{' '}
+                <strong className="text-on-surface">
+                  {fmtMXN(rango.min)} – {fmtMXN(rango.max)}
+                </strong>
+                <span
+                  className="block text-[11px] text-stone-400 mt-0.5"
+                  title="MnAPE = mediana del error porcentual absoluto sobre el conjunto de prueba"
+                >
+                  La mitad de los estimados del modelo caen dentro de ±{(rango.mnape * 100).toFixed(0)} %
+                </span>
+              </p>
+            )}
             {!coloniaCalibrada && (
               <p className="flex items-center gap-2 text-xs text-amber-700 mt-3">
                 <AlertTriangle size={14} /> Ubicación no calibrada: se usó la zona de referencia. Baja confianza.

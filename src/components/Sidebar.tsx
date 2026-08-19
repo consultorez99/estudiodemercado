@@ -13,11 +13,12 @@ interface SidebarProps {
   isOpen?: boolean;
   onClose?: () => void;
   isOutliersExcluded?: boolean;
+  nAtipicos?: number;
   onToggleOutliers?: () => void;
   onClearData?: () => void;
 }
 
-export default function Sidebar({ currentView, onViewChange, data, onPrint, isOpen, onClose, isOutliersExcluded, onToggleOutliers, onClearData }: SidebarProps) {
+export default function Sidebar({ currentView, onViewChange, data, onPrint, isOpen, onClose, isOutliersExcluded, nAtipicos = 0, onToggleOutliers, onClearData }: SidebarProps) {
   const [isGenerating, setIsGenerating] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [avisoGeo, setAvisoGeo] = useState<string | null>(null);
@@ -189,10 +190,20 @@ export default function Sidebar({ currentView, onViewChange, data, onPrint, isOp
       </nav>
       
       <div className="px-6 mt-4 mb-4">
-        <label className="flex items-center justify-between cursor-pointer group bg-white p-3 rounded-xl border border-stone-200 shadow-sm hover:border-stone-300 transition-colors">
+        <label
+          className="flex items-center justify-between cursor-pointer group bg-white p-3 rounded-xl border border-stone-200 shadow-sm hover:border-stone-300 transition-colors"
+          title={
+            nAtipicos > 0
+              ? `${nAtipicos} anuncios fuera de la banda de vivienda ($8k-$60k/m²) o muy dispersos en su tramo de superficie. La barra de filtros los lista uno por uno.`
+              : 'No se detectaron anuncios atípicos en el inventario.'
+          }
+        >
           <div className="flex items-center gap-2">
             <Sparkles size={16} className={isOutliersExcluded ? 'text-[#f59e0b]' : 'text-stone-400'} />
-            <span className="text-xs font-bold text-stone-600">Trim Outliers</span>
+            <span className="text-xs font-bold text-stone-600">
+              Excluir atípicos
+              {nAtipicos > 0 && <span className="ml-1 text-stone-400 font-medium">({nAtipicos})</span>}
+            </span>
           </div>
           <div className="relative">
             <input 

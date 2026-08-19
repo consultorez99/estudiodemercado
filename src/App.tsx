@@ -15,7 +15,8 @@ import FiltrosBar from './components/FiltrosBar';
 import { marketData as defaultMarketData } from './data';
 import { loadMarketData, clearMarketData, syncWorksets } from './store';
 import { aplicarFiltros, FILTROS_INICIALES, type FiltrosEstudio } from './utils/filtros';
-import type { MarketData, Property } from './types';
+import { detectarAtipicos } from './utils/atipicos';
+import type { MarketData } from './types';
 
 // Vistas que analizan el recorte activo (y por tanto muestran la barra de
 // filtros). Inventory y Archive trabajan sobre el dataset COMPLETO: la primera
@@ -48,28 +49,15 @@ export default function App() {
     })();
   }, []);
 
-  const cleanedData = useMemo(() => {
-    if (!isOutliersExcluded || !appData || !appData.properties) return appData;
+  // Detección de atípicos con motivo (ver utils/atipicos.ts). Se calcula
+  // SIEMPRE, esté o no activo el interruptor: así se puede ofrecer el conteo
+  // ("hay 7 anuncios sospechosos") antes de que el usuario decida excluirlos.
+  const revision = useMemo(() => detectarAtipicos(appData?.properties ?? []), [appData]);
 
-    const pricePerSqmOf = (p: Property) => (p.sqm > 0 ? p.price / p.sqm : 0);
-
-    // Only listings with a valid price/m² participate in the percentile cut.
-    // Listings without area (0 m²) are kept untouched so we don't lose inventory.
-    const withSqm = appData.properties.filter((p) => pricePerSqmOf(p) > 0);
-    const withoutSqm = appData.properties.filter((p) => pricePerSqmOf(p) <= 0);
-
-    const sorted = [...withSqm].sort((a, b) => pricePerSqmOf(a) - pricePerSqmOf(b));
-
-    // Trim the bottom and top 5% of price/m² anomalies.
-    const lowCut = Math.floor(sorted.length * 0.05);
-    const highCut = Math.ceil(sorted.length * 0.95);
-    const trimmed = sorted.slice(lowCut, highCut);
-
-    return {
-      ...appData,
-      properties: [...trimmed, ...withoutSqm]
-    };
-  }, [appData, isOutliersExcluded]);
+  const cleanedData = useMemo<MarketData>(
+    () => (isOutliersExcluded ? { ...appData, properties: revision.limpios } : appData),
+    [appData, isOutliersExcluded, revision],
+  );
 
   // Universo único de las vistas analíticas: recorte de outliers + filtros de
   // la barra. Se calcula UNA vez aquí para que ninguna vista pueda discrepar.
@@ -126,6 +114,7 @@ export default function App() {
         isOpen={isMobileMenuOpen}
         onClose={() => setIsMobileMenuOpen(false)}
         isOutliersExcluded={isOutliersExcluded}
+        nAtipicos={revision.atipicos.length}
         onToggleOutliers={() => setIsOutliersExcluded(!isOutliersExcluded)}
         onClearData={handleClearData}
       />
@@ -147,6 +136,8 @@ export default function App() {
             mostrados={analyzedData.properties.length}
             filtros={filtros}
             onChange={setFiltros}
+            atipicos={revision.atipicos}
+            atipicosExcluidos={isOutliersExcluded}
           />
         )}
         {renderContent()}

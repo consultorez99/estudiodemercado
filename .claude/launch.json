@@ -7,6 +7,12 @@
       "runtimeArgs": ["vite"],
       "port": 3000,
       "autoPort": true
+    },
+    {
+      "name": "radar",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["-m", "http.server", "8000", "--directory", "/Users/earvinzuniga/mapa"],
+      "port": 8000
     }
   ]
 }

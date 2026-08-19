@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { MarketData, Property } from '../types';
 import { estudioAGeoJSON } from '../utils/geo';
 import { zonaDeFila } from '../utils/normalizarZona';
+import { diasEnMercado } from '../utils/mercado';
 
 interface SidebarProps {
   currentView: string;
@@ -70,7 +71,9 @@ export default function Sidebar({ currentView, onViewChange, data, onPrint, isOp
     }
   };
 
-  // CSV para hoja de cálculo. Regla del proyecto (ver README y utils/format.ts):
+  // CSV del recorte activo (App pasa el mismo conjunto que ven las gráficas, así
+  // que lo exportado coincide con lo que muestra el informe).
+  // Regla del proyecto (ver README y utils/format.ts):
   // los datos guardan NÚMEROS y el formato es solo de presentación. Aquí eso es
   // funcional, no cosmético: el precio/m² se exportaba como "$22,917.00" y
   // entraba a Excel como TEXTO, así que no se podía promediar, ordenar ni
@@ -84,8 +87,9 @@ export default function Sidebar({ currentView, onViewChange, data, onPrint, isOp
       const headers = [
         'ID', 'Proyecto', 'Ubicacion', 'Colonia', 'Municipio', 'Zona_confiable',
         'Operacion', 'Etapa', 'Precio_Total', 'Area_m2', 'Lote_m2', 'Precio_por_m2',
-        'Recamaras', 'Banos', 'Estacionamientos', 'CP', 'Dias_en_mercado',
-        'Fecha_captura', 'Amenidades', 'URL',
+        'Recamaras', 'Banos', 'Estacionamientos', 'CP',
+        'Dias_en_mercado', 'Dias_es_minimo', 'Fecha_publicacion', 'Primera_vez_visto',
+        'Ultima_vez_visto', 'Fecha_importacion', 'Amenidades', 'URL',
       ];
 
       const texto = (v: string | null | undefined) =>
@@ -97,6 +101,7 @@ export default function Sidebar({ currentView, onViewChange, data, onPrint, isOp
       const rows = properties.map((p: Property) => {
         const z = zonaDeFila(p);
         const pricePerSqm = p.sqm > 0 ? Math.round(p.price / p.sqm) : null;
+        const dias = diasEnMercado(p);
 
         return [
           num(p.id),
@@ -115,7 +120,11 @@ export default function Sidebar({ currentView, onViewChange, data, onPrint, isOp
           num(p.bathrooms),
           num(p.parking),
           texto(p.postalCode),
-          num(p.daysOnMarket),
+          num(dias?.dias ?? null),
+          dias ? (dias.esMinimo ? 'si' : 'no') : '',
+          texto(p.fechaPublicacion),
+          texto(p.primeraVezVisto),
+          texto(p.ultimaVezVisto),
           texto(p.importedAt),
           texto(Array.isArray(p.amenities) ? p.amenities.map((a: string) => a.replace(/_/g, ' ')).join(', ') : ''),
           texto(p.url),
@@ -203,7 +212,7 @@ export default function Sidebar({ currentView, onViewChange, data, onPrint, isOp
           onClick={exportarCsv}
           disabled={isGenerating}
           className="w-full bg-[#00423c] text-white py-3 rounded-xl font-bold text-sm hover:opacity-90 transition-opacity disabled:opacity-50 flex items-center justify-center gap-2"
-          title="Inventario completo en CSV, con los valores como número para poder calcular en la hoja"
+          title="Exporta el recorte activo de la barra de filtros, con los valores como número para poder calcular en la hoja"
         >
           <FileText size={16} />
           {isGenerating ? 'Generando…' : 'Descargar CSV'}
@@ -212,7 +221,7 @@ export default function Sidebar({ currentView, onViewChange, data, onPrint, isOp
           onClick={exportarGeoJSON}
           disabled={isGenerating}
           className="w-full bg-white border-2 border-[#00423c] text-[#00423c] py-2.5 rounded-xl font-bold text-sm hover:bg-stone-50 transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
-          title="Capa para SIG: un punto por colonia (centroide DENUE/INEGI), con las métricas de la zona"
+          title="Capa para SIG del recorte activo: un punto por colonia (centroide DENUE/INEGI), con las métricas de la zona"
         >
           <Globe2 size={16} />
           Exportar GeoJSON (zonas)

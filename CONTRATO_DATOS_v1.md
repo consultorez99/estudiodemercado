@@ -8,6 +8,11 @@ como respaldo, el "AI Importer" manual para casos sueltos.
   - `POST /ingest/v1/anuncios` — inventario de **venta** → tabla `anuncios`
   - `POST /ingest/v1/rentas` — inventario de **renta** → tabla `rentas`
   - `GET  /ingest/v1/health` — diagnóstico `{ ok, supabase, auth }`
+- **Lectura** (la app, no el scraper): `GET /api/inventario` devuelve los anuncios
+  con `activo = true` ya mapeados al esquema `Property` de la SPA. Va detrás del
+  mismo `X-Api-Token` que el resto de `/api`, y responde `503 { configurado: false }`
+  cuando Supabase no está configurado, para que la app oculte la opción en vez de
+  ofrecer un botón que siempre fallaría.
 - **Versionado**: la ruta lleva `/v1/`. Un cambio **incompatible** se publica como
   `/v2/` sin romper `/v1/`. Agregar campos **opcionales** NO rompe `/v1/`.
 - **Auth**: header `Authorization: Bearer <INGEST_TOKEN>` (o `X-Ingest-Token`).
@@ -22,6 +27,7 @@ como respaldo, el "AI Importer" manual para casos sueltos.
 |---|---|---|
 | Servidor (Render) | `SUPABASE_URL` | Proyecto Supabase |
 | Servidor (Render) | `SUPABASE_SERVICE_ROLE_KEY` | Escritura a Supabase (bypassa RLS) |
+| Servidor (Render) | `SUPABASE_ANON_KEY` | Opcional. Lectura de `/api/inventario`; si falta se usa la service_role |
 | Servidor (Render) | `INGEST_TOKEN` | Autentica al scraper contra el endpoint |
 | Scraper (launchd) | `INGEST_URL` | Base del endpoint, ej. `https://<app>.onrender.com` |
 | Scraper (launchd) | `INGEST_TOKEN` | El mismo token del servidor |
@@ -50,7 +56,8 @@ como respaldo, el "AI Importer" manual para casos sueltos.
       "etapa_proyecto": null,            // opcional — preventa|nuevo|usado o null
       "amenidades": [],                  // opcional — array de strings (default [])
       "descripcion": null,               // opcional
-      "fecha_publicacion": null          // opcional — ISO 8601 o null
+      "fecha_publicacion": null,         // opcional — ISO 8601 o null
+      "fecha_primera_vista": "2026-06-22T16:12:21-06:00" // opcional — ver abajo
     }
   ]
 }
@@ -73,7 +80,25 @@ como respaldo, el "AI Importer" manual para casos sueltos.
 | `colonia_confiable` | bool \| null | no | |
 | `etapa_proyecto` | `preventa`\|`nuevo`\|`usado` \| null | no | |
 | `amenidades` | string[] | no | default `[]` |
-| `fecha_publicacion` | string (ISO) \| null | no | |
+| `fecha_publicacion` | string (ISO) \| null | no | fecha que declara el portal |
+| `fecha_primera_vista` | string (ISO) \| null | no | primera corrida que vio el anuncio |
+
+### Las tres fechas y para qué sirve cada una
+
+| Campo | Quién lo escribe | Qué significa | Para qué lo usa la app |
+|---|---|---|---|
+| `fecha_publicacion` | el portal (si lo declara) | cuándo se publicó | días en mercado **exactos** |
+| `fecha_primera_vista` | el scraper | primera corrida que lo vio | días en mercado como **límite inferior** |
+| `fecha_captura` | el servidor | timestamp del lote actual | sello de frescura ("verificado el…") e ingest diferencial |
+
+`fecha_primera_vista` sale de `fecha_scraping` del SQLite, que **nunca se actualiza**
+(el insert es `INSERT OR IGNORE` sobre `hash_dedup UNIQUE`), así que es estable entre
+corridas aunque el UPSERT reescriba el resto de la fila.
+
+Es un **límite inferior**, no la antigüedad real: el anuncio pudo estar publicado
+mucho antes de que el scraper empezara a observar. La app lo muestra como "≥ N días"
+y avisa cuánto historial hay acumulado, porque con una ventana de observación de N
+días ningún anuncio puede aparentar más de N por más viejo que sea.
 
 ## Comportamiento
 

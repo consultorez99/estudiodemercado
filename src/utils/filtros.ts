@@ -10,6 +10,7 @@
 // ciudad creyendo que eran de esa colonia.
 
 import { coincideConZona, ZONA_TODAS } from './normalizarZona';
+import { diasEnMercadoNum } from './mercado';
 import type { Property, PropertyStatus } from '../types';
 
 // Un anuncio con más de este tiempo publicado se considera inventario estancado.
@@ -40,7 +41,10 @@ export function aplicarFiltros(properties: Property[], f: FiltrosEstudio): Prope
     if (f.etapa !== 'Todos' && p.status !== f.etapa) return false;
     // Sin dato de días en mercado NO se descarta: no saber cuánto lleva
     // publicado no es lo mismo que saber que lleva mucho.
-    if (f.ocultarEstancados && p.daysOnMarket !== null && p.daysOnMarket > DIAS_ESTANCADO) return false;
+    if (f.ocultarEstancados) {
+      const dias = diasEnMercadoNum(p);
+      if (dias !== null && dias > DIAS_ESTANCADO) return false;
+    }
     return true;
   });
 }

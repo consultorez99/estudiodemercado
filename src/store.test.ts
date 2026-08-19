@@ -39,11 +39,26 @@ describe('migrateProperty', () => {
       operation: 'renta',
       daysOnMarket: 45,
       importedAt: '2026-07-02T12:00:00.000Z',
+      fechaPublicacion: '2026-06-01T00:00:00.000Z',
+      primeraVezVisto: '2026-06-22T22:12:21.000Z',
+      ultimaVezVisto: '2026-08-17T15:23:48.000Z',
       coloniaConfiable: true,
       url: 'https://x.mx/1',
     };
     const p = migrateProperty(modern);
     expect(p).toEqual(modern);
+  });
+
+  it('normaliza las fechas del scraper a ISO y descarta las inválidas', () => {
+    const p = migrateProperty({
+      price: 1,
+      fecha_primera_vista: '2026-06-22T16:12:21-06:00', // con offset, como el SQLite
+      fecha_captura: '2026-08-17T09:23:48-06:00',
+      fecha_publicacion: 'no es una fecha',
+    });
+    expect(p.primeraVezVisto).toBe('2026-06-22T22:12:21.000Z');
+    expect(p.ultimaVezVisto).toBe('2026-08-17T15:23:48.000Z');
+    expect(p.fechaPublicacion).toBeNull();
   });
 
   it('acepta colonia_confiable del scraper como 0/1 y lo deja null si falta', () => {

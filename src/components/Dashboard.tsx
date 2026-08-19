@@ -141,17 +141,24 @@ export default function Dashboard({
   const medianPricePerSqm = median(pricePerSqmValues);
 
   // Sello de frescura. n_total = anuncios que respaldan el estudio (dataset
-  // completo, antes de los filtros de la barra). La fecha sale del máximo de
-  // importedAt de las filas.
-  // TODO: importedAt es "cuándo entró el dato a la app", no la fecha real de
-  // scrapeo. El export del scraper debería incluir fecha_scraping por anuncio;
-  // mientras tanto, si ninguna fila trae importedAt caemos al timestamp del
-  // workset exportado (última sync a este dispositivo).
+  // completo, antes de los filtros de la barra).
+  //
+  // La fecha se toma, en este orden: la última vez que el scraper confirmó que
+  // el anuncio sigue publicado (`ultimaVezVisto`, que es el dato correcto — "a
+  // esta fecha el inventario estaba vivo"), luego cuándo entró el dato a la app
+  // (`importedAt`), y como último recurso el timestamp de la última sync. Los
+  // dos últimos solo dicen cuándo lo copiamos, no cuándo se verificó, así que
+  // el sello aclara cuál está mostrando.
   const nTotal = dataset.properties.length;
-  const freshnessDate = useMemo(() => {
-    const stamps = dataset.properties.map((p) => p.importedAt).filter((s): s is string => !!s);
-    if (stamps.length > 0) return stamps.reduce((a, b) => (a > b ? a : b));
-    return loadUpdatedAt();
+  const frescura = useMemo(() => {
+    const maximo = (fechas: (string | null)[]): string | null =>
+      fechas.filter((f): f is string => !!f).reduce<string | null>((a, b) => (a === null || b > a ? b : a), null);
+
+    const verificado = maximo(dataset.properties.map((p) => p.ultimaVezVisto));
+    if (verificado) return { fecha: verificado, verificado: true };
+
+    const importado = maximo(dataset.properties.map((p) => p.importedAt));
+    return { fecha: importado ?? loadUpdatedAt(), verificado: false };
   }, [dataset.properties]);
 
   return (
@@ -159,7 +166,8 @@ export default function Dashboard({
       {/* Sello de frescura */}
       <p className="text-xs sm:text-sm text-on-surface-variant">
         Datos: <strong className="font-bold text-on-surface">{formatEntero(nTotal)}</strong>{' '}
-        anuncios activos · Última actualización: {formatDateLong(freshnessDate)} · Cifras en MXN
+        anuncios{frescura.verificado ? ' activos' : ''} ·{' '}
+        {frescura.verificado ? 'Verificados el' : 'Importados el'} {formatDateLong(frescura.fecha)} · Cifras en MXN
       </p>
 
       {/* KPI Section */}

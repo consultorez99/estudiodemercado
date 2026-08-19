@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Sparkles, AlertCircle, AlertTriangle, CheckCircle2, Loader2, DownloadCloud, RefreshCw, KeyRound } from 'lucide-react';
+import { Sparkles, AlertCircle, AlertTriangle, CheckCircle2, Database, Loader2, DownloadCloud, RefreshCw, KeyRound } from 'lucide-react';
 import { loadMarketData, saveMarketData, MARKET_KEY, RENTAL_KEY, migrateProperty } from '../store';
 import { apiFetch, API_TOKEN_KEY } from '../api';
 import type { MarketData, Property } from '../types';
@@ -20,6 +20,13 @@ export default function AiMarketImporter({ onUpdateData }: { onUpdateData: (newD
   // muestra perdida.
   const [failedChunks, setFailedChunks] = useState<string[]>([]);
   const [warning, setWarning] = useState('');
+  // Inventario del scraper (Supabase). `null` = todavía no se sabe si está
+  // configurado; false = no lo está y la sección se oculta en vez de ofrecer un
+  // botón que siempre fallaría.
+  const [inventario, setInventario] = useState<{ nVenta: number; nRenta: number; ultima: string | null } | null>(null);
+  const [inventarioDisponible, setInventarioDisponible] = useState<boolean | null>(null);
+  const [cargandoInventario, setCargandoInventario] = useState(false);
+
   // Map a canonical raw listing (server shape: numeric price, `area`) to the
   // app's Property schema. Numbers stay numbers; the UI formats on render.
   const toProperty = (item: any): Property =>
@@ -89,9 +96,58 @@ export default function AiMarketImporter({ onUpdateData }: { onUpdateData: (newD
     }
   }, []);
 
+  // Consulta el inventario del scraper. Se llama al montar (para saber si la
+  // sección aplica) y al pulsar "Cargar": la misma petición sirve para ambas,
+  // así que el conteo que ve el usuario es el que realmente se va a importar.
+  const consultarInventario = useCallback(async () => {
+    const res = await apiFetch('/api/inventario');
+    if (res.status === 503) {
+      setInventarioDisponible(false);
+      return null;
+    }
+    if (!res.ok) throw new Error('No se pudo leer el inventario del servidor.');
+    const body = await res.json();
+    setInventarioDisponible(true);
+    setInventario({
+      nVenta: body?.meta?.n_venta ?? 0,
+      nRenta: body?.meta?.n_renta ?? 0,
+      ultima: body?.meta?.ultima_captura ?? null,
+    });
+    return body as { venta: any[]; renta: any[]; meta: { truncado: boolean } };
+  }, []);
+
   useEffect(() => {
     refreshInbox();
-  }, [refreshInbox]);
+    consultarInventario().catch(() => setInventarioDisponible(false));
+  }, [refreshInbox, consultarInventario]);
+
+  const handleCargarInventario = async () => {
+    setError('');
+    setSuccess('');
+    setWarning('');
+    setCargandoInventario(true);
+    try {
+      const body = await consultarInventario();
+      if (!body) throw new Error('El inventario de Supabase no está configurado en el servidor.');
+      const filas = [...(body.venta ?? []), ...(body.renta ?? [])];
+      if (filas.length === 0) {
+        setSuccess('El inventario del scraper está vacío: no hay anuncios activos en Supabase.');
+        return;
+      }
+      const { addedVenta, addedRenta, dupes } = persistRawData(filas);
+      setSuccess(
+        `Inventario del scraper cargado: ${addedVenta} de venta` +
+          `${addedRenta > 0 ? `, ${addedRenta} de renta` : ''}. ${dupes} ya estaban en la mesa de trabajo.`,
+      );
+      if (body.meta?.truncado) {
+        setWarning('El inventario superó el tope de lectura y llegó incompleto. Avisa para subir el límite.');
+      }
+    } catch (err: any) {
+      setError(err?.message || 'No se pudo cargar el inventario del scraper.');
+    } finally {
+      setCargandoInventario(false);
+    }
+  };
 
   // Procesa una lista de lotes y devuelve las filas obtenidas junto con los
   // lotes que fallaron, para poder reportarlos y reintentarlos.
@@ -261,6 +317,37 @@ export default function AiMarketImporter({ onUpdateData }: { onUpdateData: (newD
           extrae y estructura los datos automáticamente.
         </p>
       </div>
+
+      {/* Inventario del scraper (Supabase). Solo se muestra si está configurado:
+          es la vía desatendida y debe ir antes que la captura manual. */}
+      {inventarioDisponible && (
+        <div className="bg-surface-container-lowest p-6 rounded-xl flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-full bg-primary/10 text-primary flex items-center justify-center shrink-0">
+              <Database size={20} />
+            </div>
+            <div>
+              <p className="text-sm font-bold text-on-surface">Inventario del scraper</p>
+              <p className="text-xs text-on-surface-variant">
+                {inventario
+                  ? `${inventario.nVenta} de venta · ${inventario.nRenta} de renta activos` +
+                    (inventario.ultima
+                      ? ` · verificados el ${new Date(inventario.ultima).toLocaleDateString('es-MX')}`
+                      : '')
+                  : 'Consultando…'}
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={handleCargarInventario}
+            disabled={cargandoInventario}
+            className="flex items-center gap-2 bg-primary text-on-primary px-5 py-2.5 rounded-full font-bold hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {cargandoInventario ? <Loader2 size={18} className="animate-spin" /> : <Database size={18} />}
+            Cargar inventario
+          </button>
+        </div>
+      )}
 
       {/* Browser capture inbox */}
       <div className="bg-surface-container-lowest p-6 rounded-xl flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">

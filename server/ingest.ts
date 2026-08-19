@@ -61,6 +61,9 @@ const anuncioSchema = z.object({
   amenidades: z.array(z.string()).optional(),
   descripcion: z.string().nullable().optional(),
   fecha_publicacion: z.string().nullable().optional(),
+  // Primera vez que el scraper vio el anuncio (ver CONTRATO_DATOS_v1.md).
+  // Campo opcional: agregarlo no rompe /v1.
+  fecha_primera_vista: z.string().nullable().optional(),
 });
 
 const rentaSchema = anuncioSchema
@@ -104,6 +107,9 @@ function toRow(item: AnuncioIn | RentaIn, batchTs: string): Record<string, unkno
     amenidades: item.amenidades ?? [],
     descripcion: item.descripcion ?? null,
     fecha_publicacion: item.fecha_publicacion ?? null,
+    fecha_primera_vista: item.fecha_primera_vista ?? null,
+    // fecha_captura = ÚLTIMA vez vista: se reescribe en cada UPSERT y es lo que
+    // sostiene el ingest diferencial. La primera vista viaja aparte y es estable.
     fecha_captura: batchTs,
     activo: true,
   };

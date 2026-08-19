@@ -7,6 +7,8 @@ import { parseModelJson, normalizeListing, type RawListing } from './parse.ts';
 import { createStudiesStore, toStudyRecord } from './studies.ts';
 import { createWorksetStore, toWorksetRecord, WORKSET_KEYS, type WorksetKey } from './workset.ts';
 import { createInboxStore } from './inbox.ts';
+import { createIngestRouter, ingestWarnings } from './ingest.ts';
+import { createInventarioRouter } from './inventario.ts';
 
 // Local dev: load .env.local (AI Studio convention) then .env.
 // In production (Cloud Run / AI Studio) the var is injected into process.env directly.
@@ -337,6 +339,15 @@ app.put('/api/workset/:key', async (req, res) => {
   }
 });
 
+// --- Inventario (lectura desde Supabase) -------------------------------------
+// Va DENTRO del gate de /api (mismo X-Api-Token que el resto de la app).
+app.use('/api/inventario', createInventarioRouter());
+
+// --- Ingest del inventario hacia Supabase (Fase B) ---------------------------
+// Contrato versionado que consume el scraper (export_para_app.py). Va FUERA del
+// gate X-Api-Token de /api: tiene su propia auth por INGEST_TOKEN (ver ingest.ts).
+app.use('/ingest', createIngestRouter());
+
 // In production, serve the built SPA from the same service (Cloud Run model).
 const distPath = path.resolve(__dirname, '../dist');
 if (fs.existsSync(distPath)) {
@@ -353,4 +364,5 @@ app.listen(PORT, () => {
   if (!API_TOKEN) {
     console.warn('Advertencia: API_TOKEN no está definido. La API queda abierta (solo recomendable en dev local).');
   }
+  for (const w of ingestWarnings()) console.warn('Advertencia:', w);
 });

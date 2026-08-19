@@ -18,6 +18,9 @@ const base: Property = {
   operation: 'venta',
   daysOnMarket: 30,
   importedAt: null,
+  fechaPublicacion: null,
+  primeraVezVisto: null,
+  ultimaVezVisto: null,
   coloniaConfiable: true,
 };
 

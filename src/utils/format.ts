@@ -11,6 +11,10 @@ const mxn0 = new Intl.NumberFormat('es-MX', {
 
 export const formatPrice = (n: number): string => mxn0.format(n || 0);
 
+// Conteos con separador de miles: 1234 -> "1,234".
+const entero = new Intl.NumberFormat('es-MX');
+export const formatEntero = (n: number): string => entero.format(n || 0);
+
 // Cifras grandes en millones de pesos: 2_082_980_000 → "$2,083 MDP".
 // El separador de miles lo pone Intl es-MX; nunca notación científica ni "M".
 export const formatMdp = (n: number): string => `${mxn0.format(Math.round((n || 0) / 1_000_000))} MDP`;

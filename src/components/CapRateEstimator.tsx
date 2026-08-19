@@ -2,27 +2,24 @@ import { useState, useEffect, useMemo } from 'react';
 import { Percent, AlertCircle, TrendingUp } from 'lucide-react';
 import { loadMarketData, RENTAL_KEY } from '../store';
 import type { MarketData, Property } from '../types';
-import { canonicalZone } from '../utils/location';
+import { grupoDeZona } from '../utils/normalizarZona';
+import { median } from '../utils/stats';
+import { formatPrice } from '../utils/format';
 
-const median = (nums: number[]): number => {
-  if (nums.length === 0) return 0;
-  const s = [...nums].sort((a, b) => a - b);
-  const mid = Math.floor(s.length / 2);
-  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
-};
-
-// Build a map zone -> median price/m² from a list of listings.
-function pricePerSqmByZone(properties: Property[]): Map<string, { values: number[]; count: number }> {
-  const map = new Map<string, { values: number[]; count: number }>();
+// Mapa zona -> precios/m². La llave es la canónica (colonia+municipio), no el
+// texto crudo: así el cruce venta-renta empareja la misma colonia aunque las
+// dos fuentes la escriban distinto.
+function pricePerSqmByZone(properties: Property[]): Map<string, { etiqueta: string; values: number[]; count: number }> {
+  const map = new Map<string, { etiqueta: string; values: number[]; count: number }>();
   (properties || []).forEach((p) => {
     const price = p.price;
     const sqm = p.sqm;
     if (price > 0 && sqm > 0) {
-      const zone = canonicalZone(p.location) || 'Sin zona';
-      const entry = map.get(zone) ?? { values: [], count: 0 };
+      const { llave, etiqueta } = grupoDeZona(p);
+      const entry = map.get(llave) ?? { etiqueta, values: [], count: 0 };
       entry.values.push(price / sqm);
       entry.count += 1;
-      map.set(zone, entry);
+      map.set(llave, entry);
     }
   });
   return map;
@@ -65,6 +62,10 @@ export default function CapRateEstimator({ data }: { data: MarketData }) {
   const noiFactor = Math.max(0, (1 - vacancy) * (1 - expenseRatio));
 
   const rows = useMemo(() => {
+    // La venta llega recortada por la barra de filtros; la renta NO se filtra:
+    // "precio máximo" y "etapa de proyecto" describen inventario en venta y no
+    // tienen lectura sobre una renta mensual. El cruce por zona hace el resto —
+    // al filtrar una colonia, solo sobrevive la fila de esa colonia.
     const saleZones = pricePerSqmByZone(data?.properties || []);
     const rentZones = pricePerSqmByZone(rentalData);
 
@@ -79,8 +80,8 @@ export default function CapRateEstimator({ data }: { data: MarketData }) {
       rentN: number;
     }[] = [];
 
-    rentZones.forEach((rent, zone) => {
-      const sale = saleZones.get(zone);
+    rentZones.forEach((rent, llave) => {
+      const sale = saleZones.get(llave);
       if (!sale) return; // need both rent and sale comps in the zone
       const salePerSqm = median(sale.values);
       const rentPerSqm = median(rent.values); // monthly
@@ -88,7 +89,7 @@ export default function CapRateEstimator({ data }: { data: MarketData }) {
       const grossYield = (rentPerSqm * 12) / salePerSqm;
       const netCapRate = grossYield * noiFactor;
       result.push({
-        zone,
+        zone: sale.etiqueta,
         salePerSqm,
         rentPerSqm,
         grossYield,
@@ -108,7 +109,6 @@ export default function CapRateEstimator({ data }: { data: MarketData }) {
   const marketCapRate = rows.length > 0 ? median(rows.map((r) => r.netCapRate)) : 0;
   const hasRental = rentalData.length > 0;
 
-  const fmtMXN0 = (v: number) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 }).format(v);
   const inputCls = 'w-full bg-surface-container-lowest border border-stone-200 rounded-lg px-3 py-2 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-[#00423c]/50';
 
   return (
@@ -171,8 +171,8 @@ export default function CapRateEstimator({ data }: { data: MarketData }) {
                       {r.zone}
                       <span className="block text-[10px] font-medium text-stone-400">venta n={r.saleN} · renta n={r.rentN}</span>
                     </td>
-                    <td className="py-4 px-6 text-sm text-stone-600">{fmtMXN0(r.salePerSqm)}</td>
-                    <td className="py-4 px-6 text-sm text-stone-600">{fmtMXN0(r.rentPerSqm)}</td>
+                    <td className="py-4 px-6 text-sm text-stone-600">{formatPrice(r.salePerSqm)}</td>
+                    <td className="py-4 px-6 text-sm text-stone-600">{formatPrice(r.rentPerSqm)}</td>
                     <td className="py-4 px-6 text-sm font-semibold text-stone-700">{(r.grossYield * 100).toFixed(1)}%</td>
                     <td className="py-4 px-6">
                       <span className={`inline-flex items-center gap-1 font-headline font-extrabold ${r.netCapRate >= 0.06 ? 'text-green-600' : r.netCapRate >= 0.045 ? 'text-[#00423c]' : 'text-red-600'}`}>

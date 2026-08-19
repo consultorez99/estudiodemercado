@@ -11,14 +11,22 @@ import HedonicValuation from './components/HedonicValuation';
 import Archive from './components/Archive';
 import Footer from './components/Footer';
 import AiMarketImporter from './components/AiMarketImporter';
+import FiltrosBar from './components/FiltrosBar';
 import { marketData as defaultMarketData } from './data';
 import { loadMarketData, clearMarketData, syncWorksets } from './store';
+import { aplicarFiltros, FILTROS_INICIALES, type FiltrosEstudio } from './utils/filtros';
 import type { MarketData, Property } from './types';
+
+// Vistas que analizan el recorte activo (y por tanto muestran la barra de
+// filtros). Inventory y Archive trabajan sobre el dataset COMPLETO: la primera
+// edita y guarda de vuelta, la segunda archiva el estudio entero.
+const VISTAS_CON_FILTROS = new Set(['dashboard', 'yield', 'caprate', 'hedonic']);
 
 export default function App() {
   const [currentView, setCurrentView] = useState('dashboard');
   const [appData, setAppData] = useState<MarketData>(defaultMarketData);
   const [isOutliersExcluded, setIsOutliersExcluded] = useState(false);
+  const [filtros, setFiltros] = useState<FiltrosEstudio>(FILTROS_INICIALES);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const componentRef = useRef<HTMLDivElement>(null);
 
@@ -63,8 +71,16 @@ export default function App() {
     };
   }, [appData, isOutliersExcluded]);
 
+  // Universo único de las vistas analíticas: recorte de outliers + filtros de
+  // la barra. Se calcula UNA vez aquí para que ninguna vista pueda discrepar.
+  const analyzedData = useMemo<MarketData>(
+    () => ({ ...cleanedData, properties: aplicarFiltros(cleanedData.properties, filtros) }),
+    [cleanedData, filtros],
+  );
+
   const handleClearData = () => {
     setAppData({ properties: [] });
+    setFiltros(FILTROS_INICIALES);
     clearMarketData();
     setCurrentView('import');
   };
@@ -72,18 +88,18 @@ export default function App() {
   const renderContent = () => {
     switch (currentView) {
       case 'dashboard':
-        return <Dashboard data={cleanedData} onNavigate={setCurrentView} />;
+        return <Dashboard data={analyzedData} dataset={appData} onNavigate={setCurrentView} />;
       case 'inventory':
         // Dataset completo (no cleanedData): Inventory edita y guarda de vuelta,
         // y si recibiera el recorte de "Trim Outliers" cualquier edición
         // borraría permanentemente las propiedades atípicas del dataset real.
         return <Inventory data={appData} onUpdateData={setAppData} />;
       case 'yield':
-        return <YieldAnalysis data={cleanedData} />;
+        return <YieldAnalysis data={analyzedData} />;
       case 'caprate':
-        return <CapRateEstimator data={cleanedData} />;
+        return <CapRateEstimator data={analyzedData} />;
       case 'hedonic':
-        return <HedonicValuation data={cleanedData} />;
+        return <HedonicValuation data={analyzedData} />;
       case 'trends':
         return <MarketTrends />;
       case 'archive':
@@ -93,7 +109,7 @@ export default function App() {
       case 'import':
         return <AiMarketImporter onUpdateData={setAppData} />;
       default:
-        return <Dashboard data={cleanedData} onNavigate={setCurrentView} />;
+        return <Dashboard data={analyzedData} dataset={appData} onNavigate={setCurrentView} />;
     }
   };
 
@@ -105,7 +121,7 @@ export default function App() {
           setCurrentView(view);
           setIsMobileMenuOpen(false);
         }} 
-        data={cleanedData} 
+        data={analyzedData}
         onPrint={handlePrint}
         isOpen={isMobileMenuOpen}
         onClose={() => setIsMobileMenuOpen(false)}
@@ -125,6 +141,14 @@ export default function App() {
       <main ref={componentRef} className="flex-1 md:ml-64 flex flex-col min-h-screen relative print:ml-0 print:w-full w-full">
         <TopNav onMenuClick={() => setIsMobileMenuOpen(true)} />
         <div className="bg-[#f6f3ee] h-[1px] w-full"></div>
+        {VISTAS_CON_FILTROS.has(currentView) && appData.properties.length > 0 && (
+          <FiltrosBar
+            dataset={appData.properties}
+            mostrados={analyzedData.properties.length}
+            filtros={filtros}
+            onChange={setFiltros}
+          />
+        )}
         {renderContent()}
         <Footer />
       </main>

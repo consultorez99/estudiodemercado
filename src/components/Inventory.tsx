@@ -1,11 +1,14 @@
 import { useState, useMemo, useEffect } from 'react';
 import { Search, ChevronUp, ChevronDown, Pencil, Trash2, Check, X, Eraser, Filter } from 'lucide-react';
-import { loadMarketData, saveMarketData } from '../store';
+import { saveMarketData } from '../store';
 import { formatPrice, formatSqm, formatShortDate } from '../utils/format';
 import type { MarketData, Property } from '../types';
 
-export default function Inventory({ data, onUpdateData }: { data?: MarketData; onUpdateData?: (data: MarketData) => void }) {
-  const [localData, setLocalData] = useState<MarketData | undefined>(data);
+// Recibe el dataset COMPLETO (no el recorte de la barra de filtros): esta vista
+// edita y guarda de vuelta, así que trabajar sobre un subconjunto borraría del
+// estudio real todo lo que el filtro hubiera dejado fuera.
+export default function Inventory({ data, onUpdateData }: { data: MarketData; onUpdateData?: (data: MarketData) => void }) {
+  const [localData, setLocalData] = useState<MarketData>(data);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState('Todos');
   const [filterLocation, setFilterLocation] = useState('Todas');
@@ -18,12 +21,7 @@ export default function Inventory({ data, onUpdateData }: { data?: MarketData; o
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
 
   useEffect(() => {
-    if (!data) {
-      const saved = loadMarketData();
-      if (saved) setLocalData(saved);
-    } else {
-      setLocalData(data);
-    }
+    setLocalData(data);
   }, [data]);
 
   const persist = (updated: MarketData) => {

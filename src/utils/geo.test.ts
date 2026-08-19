@@ -84,15 +84,24 @@ describe('estudioAGeoJSON', () => {
     expect(sinZona[0].n_anuncios).toBe(2);
   });
 
-  // Regresión: exigir zona.confiable dejaba en cero los worksets cuyo `location`
-  // es solo el nombre de la colonia, que son la mayoría de los capturados.
-  it('exporta la zona aunque el location no traiga municipio, marcándola no confiable', async () => {
+  // Regresión: exigir municipio explícito dejaba en cero los worksets cuyo
+  // `location` es solo el nombre de la colonia, que son la mayoría de los
+  // capturados. La zona SÍ es utilizable; lo que se marca es que el municipio
+  // se asumió, para poder filtrarlo en el SIG.
+  it('exporta la zona sin municipio en el texto y marca el municipio como asumido', async () => {
     const geo = await estudioAGeoJSON([prop({ id: 1, location: 'Bosque Sereno' })]);
 
     expect(geo.features).toHaveLength(1);
     expect(geo.features[0].properties.colonia).toBe('Bosque Sereno');
-    expect(geo.features[0].properties.zona_confiable).toBe(0);
+    expect(geo.features[0].properties.municipio).toBe('Aguascalientes');
+    expect(geo.features[0].properties.zona_confiable).toBe(1);
+    expect(geo.features[0].properties.municipio_explicito).toBe(0);
     expect(geo.metadata.anuncios_exportados).toBe(1);
+  });
+
+  it('marca municipio_explicito cuando el texto sí lo trae', async () => {
+    const geo = await estudioAGeoJSON([prop({ id: 1, location: 'Bosque Sereno, Aguascalientes' })]);
+    expect(geo.features[0].properties.municipio_explicito).toBe(1);
   });
 
   it('marca la zona como confiable cuando todas sus filas lo son', async () => {

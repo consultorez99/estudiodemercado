@@ -5,6 +5,7 @@ import {
 import { TrendingUp, AlertCircle } from 'lucide-react';
 import { loadHistory, migrateMarketData } from '../store';
 import { apiFetch } from '../api';
+import { formatPrice as formatCurrency } from '../utils/format';
 import type { SavedStudy } from '../types';
 
 export default function MarketTrends() {
@@ -69,14 +70,6 @@ export default function MarketTrends() {
     if (firstAvg === 0) return 0;
     return ((lastAvg / firstAvg) - 1) * 100;
   }, [chartData]);
-
-  const formatCurrency = (value: number) => {
-    return new Intl.NumberFormat('es-MX', {
-      style: 'currency',
-      currency: 'MXN',
-      maximumFractionDigits: 0
-    }).format(value);
-  };
 
   const CustomTooltip = ({ active, payload, label }: any) => {
     if (active && payload && payload.length) {

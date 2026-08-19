@@ -5,7 +5,8 @@ import {
   type HedonicModel, type NumericFeature, type PropertyFeatures, type TrainingRow,
 } from '../utils/hedonic';
 import type { MarketData, Property } from '../types';
-import { canonicalZone } from '../utils/location';
+import { grupoDeZona } from '../utils/normalizarZona';
+import { formatPrice as fmtMXN } from '../utils/format';
 
 const FEATURE_META: Record<NumericFeature, { label: string; unit: string; placeholder: string }> = {
   area: { label: 'Área construida', unit: 'm²', placeholder: '120' },
@@ -16,8 +17,6 @@ const FEATURE_META: Record<NumericFeature, { label: string; unit: string; placeh
   anio: { label: 'Año (vs base)', unit: '', placeholder: '7' },
 };
 
-
-const fmtMXN = (v: number) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 }).format(v);
 
 const normalizeHeader = (h: string): string =>
   h.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '_');
@@ -78,7 +77,7 @@ function inventoryToTrainingRows(properties: Property[]): TrainingRow[] {
       lote:   p.lotSqm ?? 0,
       anio:   0,
       dist_centro: 0,
-      colonia: canonicalZone(p.location) || 'Sin ubicación',
+      colonia: grupoDeZona(p).etiqueta || 'Sin ubicación',
     }))
     .filter((r) => r.precio > 0 && r.area > 0);
 }

@@ -13,6 +13,7 @@
 // quien abra el archivo sepa exactamente qué falta.
 
 import { zonaDeFila } from './normalizarZona';
+import { meanOrNull as promedio, medianOrNull as mediana } from './stats';
 import type { Property } from '../types';
 
 export interface Centroide {
@@ -52,16 +53,6 @@ export async function centroideDeZona(llave: string): Promise<Centroide | null> 
 }
 
 // --- Agregados por zona -------------------------------------------------------
-
-const mediana = (nums: number[]): number | null => {
-  if (nums.length === 0) return null;
-  const ord = [...nums].sort((a, b) => a - b);
-  const m = Math.floor(ord.length / 2);
-  return ord.length % 2 ? ord[m] : (ord[m - 1] + ord[m]) / 2;
-};
-
-const promedio = (nums: number[]): number | null =>
-  nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : null;
 
 const redondear = (n: number | null, decimales = 0): number | null =>
   n === null ? null : Number(n.toFixed(decimales));
@@ -115,7 +106,7 @@ export async function estudioAGeoJSON(
 
   const porZona = new Map<
     string,
-    { colonia: string; municipio: string; confiable: boolean; filas: Property[] }
+    { colonia: string; municipio: string; confiable: boolean; municipioExplicito: boolean; filas: Property[] }
   >();
   const sinZona: ZonaSinCentroide[] = [];
   let anunciosSinZona = 0;
@@ -128,10 +119,11 @@ export async function estudioAGeoJSON(
     }
     let grupo = porZona.get(z.llave);
     if (!grupo) {
-      grupo = { colonia: z.colonia, municipio: z.municipio, confiable: true, filas: [] };
+      grupo = { colonia: z.colonia, municipio: z.municipio, confiable: true, municipioExplicito: true, filas: [] };
       porZona.set(z.llave, grupo);
     }
     grupo.confiable = grupo.confiable && z.confiable;
+    grupo.municipioExplicito = grupo.municipioExplicito && z.municipioExplicito;
     grupo.filas.push(p);
   }
 
@@ -175,6 +167,9 @@ export async function estudioAGeoJSON(
         colonia: grupo.colonia,
         municipio: grupo.municipio,
         zona_confiable: grupo.confiable ? 1 : 0,
+        // 0 = el municipio no venía en el dato y se asumió Aguascalientes.
+        // Permite filtrar en el SIG los puntos con municipio inferido.
+        municipio_explicito: grupo.municipioExplicito ? 1 : 0,
         n_anuncios: grupo.filas.length,
         n_venta: grupo.filas.filter((p) => p.operation === 'venta').length,
         n_renta: grupo.filas.filter((p) => p.operation === 'renta').length,

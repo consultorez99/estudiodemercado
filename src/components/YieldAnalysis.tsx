@@ -5,9 +5,9 @@ import {
 } from 'recharts';
 import ProformaPanel from './ProformaPanel';
 import MarketLiquidity from './MarketLiquidity';
-import { loadMarketData } from '../store';
 import type { MarketData, Property } from '../types';
-import { canonicalZone } from '../utils/location';
+import { grupoDeZona } from '../utils/normalizarZona';
+import { formatPrice as formatCurrency, formatCompactPrice as formatCompactCurrency } from '../utils/format';
 
 interface SubjectProperty {
   name: string;
@@ -21,22 +21,16 @@ interface SubjectProperty {
   numberOfUnits?: number;
 }
 
-export default function YieldAnalysis({ data }: { data?: MarketData }) {
-  const [localData, setLocalData] = useState<MarketData | undefined>(data);
+// `data` llega ya recortado por la barra de filtros de App. Antes esta vista
+// tenía un fallback que releía localStorage cuando faltaba la prop: con los
+// filtros compartidos eso sería un atajo para saltárselos, así que la prop es
+// obligatoria y no hay segunda fuente de datos.
+export default function YieldAnalysis({ data }: { data: MarketData }) {
   const [subjectInput, setSubjectInput] = useState({ 
     name: '', area: '', totalPrice: '', location: '', lat: '', lng: '',
     constructionCostPerSqm: '', targetMargin: '', numberOfUnits: ''
   });
   const [subjectProperty, setSubjectProperty] = useState<SubjectProperty | null>(null);
-
-  useEffect(() => {
-    if (!data) {
-      const saved = loadMarketData();
-      if (saved) setLocalData(saved);
-    } else {
-      setLocalData(data);
-    }
-  }, [data]);
 
   useEffect(() => {
     const savedSubject = localStorage.getItem('subject_property');
@@ -61,7 +55,7 @@ export default function YieldAnalysis({ data }: { data?: MarketData }) {
     }
   }, []);
 
-  const properties: Property[] = localData?.properties || [];
+  const properties: Property[] = data.properties;
 
   const barData = useMemo(() => {
     const locationStats: Record<string, { totalPricePerSqm: number; count: number }> = {};
@@ -69,12 +63,12 @@ export default function YieldAnalysis({ data }: { data?: MarketData }) {
     properties.forEach((p) => {
       if (p.sqm > 0) {
         const pricePerSqm = p.price / p.sqm;
-        const cleanLoc = canonicalZone(p.location);
-        if (!locationStats[cleanLoc]) {
-          locationStats[cleanLoc] = { totalPricePerSqm: 0, count: 0 };
+        const zona = grupoDeZona(p).etiqueta;
+        if (!locationStats[zona]) {
+          locationStats[zona] = { totalPricePerSqm: 0, count: 0 };
         }
-        locationStats[cleanLoc].totalPricePerSqm += pricePerSqm;
-        locationStats[cleanLoc].count += 1;
+        locationStats[zona].totalPricePerSqm += pricePerSqm;
+        locationStats[zona].count += 1;
       }
     });
 
@@ -280,23 +274,6 @@ export default function YieldAnalysis({ data }: { data?: MarketData }) {
       bedroomTypology
     };
   }, [properties]);
-
-  const formatCurrency = (value: number) => {
-    return new Intl.NumberFormat('es-MX', {
-      style: 'currency',
-      currency: 'MXN',
-      maximumFractionDigits: 0
-    }).format(value);
-  };
-
-  const formatCompactCurrency = (value: number) => {
-    return new Intl.NumberFormat('es-MX', {
-      style: 'currency',
-      currency: 'MXN',
-      notation: "compact",
-      maximumFractionDigits: 1
-    }).format(value);
-  };
 
   const CustomScatterTooltip = ({ active, payload }: any) => {
     if (active && payload && payload.length) {

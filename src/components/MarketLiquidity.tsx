@@ -1,22 +1,16 @@
 import { useMemo } from 'react';
 import { Clock, AlertTriangle } from 'lucide-react';
 import type { Property } from '../types';
-import { canonicalZone } from '../utils/location';
-
-const median = (nums: number[]): number => {
-  if (nums.length === 0) return 0;
-  const s = [...nums].sort((a, b) => a - b);
-  const mid = Math.floor(s.length / 2);
-  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
-};
+import { grupoDeZona } from '../utils/normalizarZona';
+import { mean, median } from '../utils/stats';
 
 const STAGNANT_DAYS = 180;
 
 export default function MarketLiquidity({ properties }: { properties: Property[] }) {
   const stats = useMemo(() => {
     const withDom = (properties || [])
-      .map((p) => ({ dom: typeof p.daysOnMarket === 'number' ? p.daysOnMarket : null, location: p.location }))
-      .filter((p): p is { dom: number; location: string } => p.dom != null && p.dom >= 0);
+      .map((p) => ({ dom: typeof p.daysOnMarket === 'number' ? p.daysOnMarket : null, zona: grupoDeZona(p).etiqueta }))
+      .filter((p): p is { dom: number; zona: string } => p.dom != null && p.dom >= 0);
 
     if (withDom.length === 0) return null;
 
@@ -25,8 +19,7 @@ export default function MarketLiquidity({ properties }: { properties: Property[]
 
     const byZone: Record<string, number[]> = {};
     withDom.forEach((p) => {
-      const z = canonicalZone(p.location) || 'Sin zona';
-      (byZone[z] ??= []).push(p.dom);
+      (byZone[p.zona] ??= []).push(p.dom);
     });
 
     const zones = Object.entries(byZone)
@@ -37,7 +30,7 @@ export default function MarketLiquidity({ properties }: { properties: Property[]
     return {
       sample: withDom.length,
       medianDom: Math.round(median(all)),
-      avgDom: Math.round(all.reduce((a, b) => a + b, 0) / all.length),
+      avgDom: Math.round(mean(all)),
       stagnantPct: Math.round((stagnant / all.length) * 100),
       stagnantCount: stagnant,
       zones,

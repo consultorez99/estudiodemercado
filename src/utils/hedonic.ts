@@ -31,6 +31,8 @@
 // modelo lineal no puede capturar. Es el híbrido que la literatura reporta con
 // mejor desempeño de forecast que cualquiera de los dos modelos solos.
 
+import { mean, median } from './stats';
+
 export const NUMERIC_FEATURES = ['area', 'edad', 'pisos', 'banos', 'lote', 'anio'] as const;
 export type NumericFeature = (typeof NUMERIC_FEATURES)[number];
 
@@ -302,12 +304,6 @@ function invert(mat: number[][]): number[][] | null {
 }
 
 // --- Métricas ---------------------------------------------------------------
-function median(nums: number[]): number {
-  if (!nums.length) return 0;
-  const s = [...nums].sort((a, b) => a - b);
-  const m = Math.floor(s.length / 2);
-  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
-}
 function metricsOn(rows: TrainingRow[], model: HedonicModel): Quality {
   if (!rows.length) return { r2: 0, rmse: 0, mnape: 0, n_observaciones: 0 };
   const real = rows.map((r) => r.precio);
@@ -388,9 +384,6 @@ function shuffleIndices(arr: number[], rng: () => number): number[] {
   return a;
 }
 
-function mean(nums: number[]): number {
-  return nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : 0;
-}
 function sse(nums: number[]): number {
   if (!nums.length) return 0;
   const m = mean(nums);

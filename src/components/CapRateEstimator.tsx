@@ -93,7 +93,10 @@ export default function CapRateEstimator({ data }: { data: MarketData }) {
         rentPerSqm,
         grossYield,
         netCapRate,
-        paybackYears: grossYield > 0 ? 1 / grossYield : 0,
+        // Con el cap rate NETO, no el bruto: los años de recuperación deben
+        // contar la renta que de verdad queda después de vacancia y gastos,
+        // que es la misma cifra de la columna de al lado.
+        paybackYears: netCapRate > 0 ? 1 / netCapRate : 0,
         saleN: sale.count,
         rentN: rent.count,
       });
@@ -156,7 +159,7 @@ export default function CapRateEstimator({ data }: { data: MarketData }) {
             <table className="w-full text-left border-collapse min-w-[760px]">
               <thead>
                 <tr className="border-b border-stone-100">
-                  {['Zona', 'Venta $/m²', 'Renta $/m²·mes', 'Yield bruto', 'Cap rate neto', 'Años de renta'].map((h) => (
+                  {['Zona', 'Venta $/m²', 'Renta $/m²·mes', 'Yield bruto', 'Cap rate neto', 'Años de renta (neta)'].map((h) => (
                     <th key={h} className="py-4 px-6 text-xs font-bold uppercase tracking-widest text-stone-400">{h}</th>
                   ))}
                 </tr>
@@ -184,7 +187,8 @@ export default function CapRateEstimator({ data }: { data: MarketData }) {
             </table>
           </div>
           <div className="p-4 bg-stone-50 border-t border-stone-100 text-xs text-stone-400">
-            Cap rate neto = (renta anual × {(noiFactor * 100).toFixed(0)}% tras vacancia y gastos) ÷ precio de venta. Verde ≥ 6% · rojo &lt; 4.5%.
+            Cap rate neto = (renta anual × {(noiFactor * 100).toFixed(0)}% tras vacancia y gastos) ÷ precio de venta. Los años de renta se
+            cuentan sobre esa renta neta (1 ÷ cap rate neto), no sobre la bruta. Verde ≥ 6% · rojo &lt; 4.5%.
           </div>
         </div>
       )}

@@ -2,6 +2,7 @@ import { LayoutDashboard, Building2, TrendingUp, Archive, HelpCircle, LogOut, Sp
 import { useState } from 'react';
 import type { MarketData, Property } from '../types';
 import { estudioAGeoJSON } from '../utils/geo';
+import { zonaDeFila } from '../utils/normalizarZona';
 
 interface SidebarProps {
   currentView: string;
@@ -69,51 +70,64 @@ export default function Sidebar({ currentView, onViewChange, data, onPrint, isOp
     }
   };
 
-  const exportToExcel = () => {
+  // CSV para hoja de cálculo. Regla del proyecto (ver README y utils/format.ts):
+  // los datos guardan NÚMEROS y el formato es solo de presentación. Aquí eso es
+  // funcional, no cosmético: el precio/m² se exportaba como "$22,917.00" y
+  // entraba a Excel como TEXTO, así que no se podía promediar, ordenar ni
+  // graficar — justo lo primero que se hace con esa columna.
+  const exportarCsv = () => {
     setIsGenerating(true);
-    
+
     try {
       const properties = data?.properties || [];
-      
-      const headers = ['ID', 'Proyecto', 'Ubicación', 'Precio_Total', 'Area_m2', 'Recamaras', 'Banos', 'Estacionamientos', 'CP', 'Precio_por_m2', 'Amenidades'];
-      
+
+      const headers = [
+        'ID', 'Proyecto', 'Ubicacion', 'Colonia', 'Municipio', 'Zona_confiable',
+        'Operacion', 'Etapa', 'Precio_Total', 'Area_m2', 'Lote_m2', 'Precio_por_m2',
+        'Recamaras', 'Banos', 'Estacionamientos', 'CP', 'Dias_en_mercado',
+        'Fecha_captura', 'Amenidades', 'URL',
+      ];
+
+      const texto = (v: string | null | undefined) =>
+        v === null || v === undefined ? '' : `"${String(v).replace(/"/g, '""')}"`;
+      // Los numéricos van SIN comillas ni símbolo: así llegan como número.
+      const num = (v: number | null | undefined) =>
+        v === null || v === undefined || !Number.isFinite(v) ? '' : String(v);
+
       const rows = properties.map((p: Property) => {
-        const priceNum = p.price;
-        const sqmNum = p.sqm;
-
-        const pricePerSqm = sqmNum > 0 ? priceNum / sqmNum : 0;
-        const formattedPricePerSqm = new Intl.NumberFormat('es-MX', {
-          style: 'currency',
-          currency: 'MXN',
-          maximumFractionDigits: 2
-        }).format(pricePerSqm);
-        
-        const amenitiesStr = Array.isArray(p.amenities) 
-          ? p.amenities.map((a: string) => a.replace(/_/g, ' ')).join(', ') 
-          : '';
-
-        const escapeCSV = (str: string | number) => `"${String(str).replace(/"/g, '""')}"`;
+        const z = zonaDeFila(p);
+        const pricePerSqm = p.sqm > 0 ? Math.round(p.price / p.sqm) : null;
 
         return [
-          escapeCSV(p.id || ''),
-          escapeCSV(p.project || ''),
-          escapeCSV(p.location || ''),
-          escapeCSV(priceNum),
-          escapeCSV(sqmNum),
-          escapeCSV(p.bedrooms ?? ''),
-          escapeCSV(p.bathrooms ?? ''),
-          escapeCSV(p.parking ?? ''),
-          escapeCSV(p.postalCode ?? ''),
-          escapeCSV(formattedPricePerSqm),
-          escapeCSV(amenitiesStr)
+          num(p.id),
+          texto(p.project),
+          texto(p.location),
+          texto(z.colonia),
+          texto(z.municipio),
+          z.confiable ? 'si' : 'no',
+          texto(p.operation),
+          texto(p.status),
+          num(p.price),
+          num(p.sqm),
+          num(p.lotSqm),
+          num(pricePerSqm),
+          num(p.bedrooms),
+          num(p.bathrooms),
+          num(p.parking),
+          texto(p.postalCode),
+          num(p.daysOnMarket),
+          texto(p.importedAt),
+          texto(Array.isArray(p.amenities) ? p.amenities.map((a: string) => a.replace(/_/g, ' ')).join(', ') : ''),
+          texto(p.url),
         ].join(',');
       });
 
+      // BOM para que Excel abra el UTF-8 con acentos correctos.
       const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\n');
-
-      descargar(csvContent, 'Estudio_Mercado_Ags_Norte.csv', 'text/csv;charset=utf-8;');
+      const fecha = new Date().toISOString().slice(0, 10);
+      descargar(csvContent, `Estudio_Mercado_Ags_${fecha}.csv`, 'text/csv;charset=utf-8;');
     } catch (error) {
-      console.error("Error exporting to Excel:", error);
+      console.error('Error exportando el CSV:', error);
     } finally {
       setIsGenerating(false);
     }
@@ -168,7 +182,7 @@ export default function Sidebar({ currentView, onViewChange, data, onPrint, isOp
       <div className="px-6 mt-4 mb-4">
         <label className="flex items-center justify-between cursor-pointer group bg-white p-3 rounded-xl border border-stone-200 shadow-sm hover:border-stone-300 transition-colors">
           <div className="flex items-center gap-2">
-            <Sparkles size={16} className={isOutliersExcluded ? "text-[#f59e0b]" : "text-stone-400"} />
+            <Sparkles size={16} className={isOutliersExcluded ? 'text-[#f59e0b]' : 'text-stone-400'} />
             <span className="text-xs font-bold text-stone-600">Trim Outliers</span>
           </div>
           <div className="relative">
@@ -186,11 +200,13 @@ export default function Sidebar({ currentView, onViewChange, data, onPrint, isOp
 
       <div className="px-6 mt-auto space-y-3">
         <button
-          onClick={exportToExcel}
+          onClick={exportarCsv}
           disabled={isGenerating}
           className="w-full bg-[#00423c] text-white py-3 rounded-xl font-bold text-sm hover:opacity-90 transition-opacity disabled:opacity-50 flex items-center justify-center gap-2"
+          title="Inventario completo en CSV, con los valores como número para poder calcular en la hoja"
         >
-          {isGenerating ? 'Generating...' : 'Generate Report (Excel)'}
+          <FileText size={16} />
+          {isGenerating ? 'Generando…' : 'Descargar CSV'}
         </button>
         <button
           onClick={exportarGeoJSON}

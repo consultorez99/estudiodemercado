@@ -149,6 +149,22 @@ export default function Dashboard({
   // (`importedAt`), y como último recurso el timestamp de la última sync. Los
   // dos últimos solo dicen cuándo lo copiamos, no cuándo se verificó, así que
   // el sello aclara cuál está mostrando.
+  // Descripción de la cobertura, DERIVADA del dato. Antes esta sección afirmaba
+  // "análisis refinado de unidades multifamiliares verificadas en Zona Norte":
+  // ninguna de las tres cosas era cierta —el inventario son casi todas casas,
+  // cubre seis municipios y nada está verificado— y salía impresa en el informe
+  // que ve el cliente. Un subtítulo generado no puede envejecer ni mentir.
+  const cobertura = useMemo(() => {
+    const zonas = new Set<string>();
+    const municipios = new Set<string>();
+    for (const p of filteredData) {
+      const z = zonaDeFila(p);
+      if (z.llave) zonas.add(z.llave);
+      if (z.municipio) municipios.add(z.municipio);
+    }
+    return { nZonas: zonas.size, nMunicipios: municipios.size };
+  }, [filteredData]);
+
   const nTotal = dataset.properties.length;
   const frescura = useMemo(() => {
     const maximo = (fechas: (string | null)[]): string | null =>
@@ -173,7 +189,7 @@ export default function Dashboard({
       {/* KPI Section */}
       <section className="grid grid-cols-1 md:grid-cols-3 gap-8 print:break-inside-avoid">
         <div className="bg-surface-container-lowest p-6 rounded-xl border-none shadow-none flex flex-col justify-center min-h-32">
-          <span className="text-xs font-bold uppercase tracking-widest text-on-surface-variant/60">Average Ticket</span>
+          <span className="text-xs font-bold uppercase tracking-widest text-on-surface-variant/60">Ticket promedio</span>
           <div className="flex items-end gap-4 mt-2">
             <div>
               <h2 className="text-3xl font-headline font-extrabold text-on-surface leading-none">{formatPrice(avgTicketNum)}</h2>
@@ -187,7 +203,7 @@ export default function Dashboard({
         </div>
 
         <div className="bg-surface-container-lowest p-6 rounded-xl border-none shadow-none flex flex-col justify-center min-h-32">
-          <span className="text-xs font-bold uppercase tracking-widest text-on-surface-variant/60">Price per m²</span>
+          <span className="text-xs font-bold uppercase tracking-widest text-on-surface-variant/60">Precio por m²</span>
           <div className="flex items-end gap-4 mt-2">
             <div>
               <h2 className="text-3xl font-headline font-extrabold text-on-surface leading-none">{formatPrice(avgPricePerSqm)}</h2>
@@ -201,7 +217,7 @@ export default function Dashboard({
         </div>
 
         <div className="bg-surface-container-lowest p-6 rounded-xl border-none shadow-none flex flex-col justify-center min-h-32">
-          <span className="text-xs font-bold uppercase tracking-widest text-on-surface-variant/60">Total Market Value</span>
+          <span className="text-xs font-bold uppercase tracking-widest text-on-surface-variant/60">Valor total del inventario</span>
           <h2 className="text-4xl font-headline font-extrabold text-on-surface mt-2">{totalPrice > 0 ? formatMdp(totalPrice) : '$0'}</h2>
         </div>
       </section>
@@ -272,11 +288,22 @@ export default function Dashboard({
       <section className="space-y-6 print:break-inside-avoid">
         <div className="flex justify-between items-end">
           <div>
-            <h3 className="font-headline font-bold text-2xl text-on-surface">Recent Market Additions</h3>
-            <p className="text-on-surface-variant text-sm font-medium mt-1">Refined analysis of verified multi-family units in Zona Norte.</p>
+            <h3 className="font-headline font-bold text-2xl text-on-surface">Muestra del inventario</h3>
+            <p className="text-on-surface-variant text-sm font-medium mt-1">
+              {filteredData.length === 0 ? (
+                'Sin anuncios en el recorte activo.'
+              ) : (
+                <>
+                  {filteredData.length <= 5 ? 'Los ' : 'Los primeros 5 de '}
+                  {formatEntero(filteredData.length)} anuncios del recorte · {cobertura.nZonas}{' '}
+                  {cobertura.nZonas === 1 ? 'colonia' : 'colonias'} en {cobertura.nMunicipios}{' '}
+                  {cobertura.nMunicipios === 1 ? 'municipio' : 'municipios'}
+                </>
+              )}
+            </p>
           </div>
           <button onClick={() => onNavigate('archive')} className="text-primary font-bold text-sm flex items-center gap-2 hover:opacity-70 transition-opacity">
-            View Full Archive
+            Ver el archivo
             <ArrowRight size={16} />
           </button>
         </div>
@@ -284,12 +311,12 @@ export default function Dashboard({
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-surface-container-low">
-                <th className="px-6 py-4 text-[10px] uppercase tracking-widest text-on-surface-variant font-black">Project</th>
-                <th className="px-6 py-4 text-[10px] uppercase tracking-widest text-on-surface-variant font-black">Location</th>
-                <th className="px-6 py-4 text-[10px] uppercase tracking-widest text-on-surface-variant font-black">Price</th>
+                <th className="px-6 py-4 text-[10px] uppercase tracking-widest text-on-surface-variant font-black">Proyecto</th>
+                <th className="px-6 py-4 text-[10px] uppercase tracking-widest text-on-surface-variant font-black">Ubicación</th>
+                <th className="px-6 py-4 text-[10px] uppercase tracking-widest text-on-surface-variant font-black">Precio</th>
                 <th className="px-6 py-4 text-[10px] uppercase tracking-widest text-on-surface-variant font-black">m²</th>
-                <th className="px-6 py-4 text-[10px] uppercase tracking-widest text-on-surface-variant font-black">Amenities</th>
-                <th className="px-6 py-4 text-[10px] uppercase tracking-widest text-on-surface-variant font-black">Status</th>
+                <th className="px-6 py-4 text-[10px] uppercase tracking-widest text-on-surface-variant font-black">Amenidades</th>
+                <th className="px-6 py-4 text-[10px] uppercase tracking-widest text-on-surface-variant font-black">Etapa</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100">
@@ -322,7 +349,7 @@ export default function Dashboard({
               onClick={() => onNavigate('inventory')}
               className="px-6 py-2.5 bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold text-sm rounded-lg transition-colors flex items-center gap-2"
             >
-              View Full Inventory
+              Ver todo el inventario
               <ArrowRight size={16} />
             </button>
           </div>

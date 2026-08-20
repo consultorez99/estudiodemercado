@@ -31,9 +31,11 @@ export default function App() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const componentRef = useRef<HTMLDivElement>(null);
 
+  // El nombre del PDF lleva la fecha, no una zona inventada: el estudio nunca
+  // se limitó a "Ags Norte" y ese nombre viajaba en cada archivo que se enviaba.
   const handlePrint = useReactToPrint({
     contentRef: componentRef,
-    documentTitle: 'Estudio_Mercado_Ags_Norte',
+    documentTitle: `Estudio_Mercado_Aguascalientes_${new Date().toISOString().slice(0, 10)}`,
   });
 
   useEffect(() => {

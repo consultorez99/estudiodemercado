@@ -302,8 +302,8 @@ export default function YieldAnalysis({ data }: { data: MarketData }) {
   return (
     <div className="flex-1 p-8 bg-surface overflow-y-auto">
       <div className="mb-8">
-        <h2 className="font-headline font-bold text-3xl text-on-surface">Market Yield & Pricing Analysis</h2>
-        <p className="text-on-surface-variant mt-2">Financial intelligence and market trends</p>
+        <h2 className="font-headline font-bold text-3xl text-on-surface">Rendimiento y precios de mercado</h2>
+        <p className="text-on-surface-variant mt-2">Segmentación del inventario, impacto de amenidades y viabilidad del proyecto objetivo</p>
       </div>
 
       {/* Simulator Panel */}
@@ -527,43 +527,43 @@ export default function YieldAnalysis({ data }: { data: MarketData }) {
       {/* Row 1: Macro Metrics & Areas */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-6 print:break-inside-avoid">
         <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-100">
-          <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Total Properties</p>
+          <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Anuncios en el recorte</p>
           <p className="text-3xl font-headline font-extrabold text-[#00423c]">{macroMetrics.totalProperties}</p>
         </div>
         <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-100">
-          <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Avg Ticket</p>
+          <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Ticket promedio</p>
           <p className="text-3xl font-headline font-extrabold text-[#00423c]">
             {formatCurrency(macroMetrics.avgTicket)}
           </p>
         </div>
         <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-100">
-          <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Avg Price per m²</p>
+          <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Precio por m² promedio</p>
           <p className="text-3xl font-headline font-extrabold text-[#00423c]">
             {formatCurrency(macroMetrics.avgPricePerSqm)}
           </p>
         </div>
         <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-100">
-          <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Average Area</p>
+          <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Área promedio</p>
           <p className="text-3xl font-headline font-extrabold text-[#00423c]">
             {Math.round(macroMetrics.avgArea)} m²
           </p>
           <p className="text-xs text-stone-400 mt-1 font-medium">
-            Min: {Math.round(macroMetrics.minArea)} m² - Max: {Math.round(macroMetrics.maxArea)} m²
+            De {Math.round(macroMetrics.minArea)} a {Math.round(macroMetrics.maxArea)} m²
           </p>
         </div>
       </div>
 
-      {/* Row 2: Total Ticket Segmentation */}
+      {/* Row 2: Segmentación por precio total */}
       <div className="mb-6 print:break-inside-avoid">
-        <h3 className="font-headline font-bold text-lg text-on-surface mb-4">Total Ticket Segmentation</h3>
+        <h3 className="font-headline font-bold text-lg text-on-surface mb-4">Segmentación por precio total</h3>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-100">
-            <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Entry Level</p>
+            <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Entrada</p>
             <p className="text-xs text-stone-400 mb-2">&lt; $3.5M MXN</p>
             <p className="text-4xl font-headline font-extrabold text-[#00423c]">{macroMetrics.entryLevelCount}</p>
           </div>
           <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-100">
-            <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Mid Market</p>
+            <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Medio</p>
             <p className="text-xs text-stone-400 mb-2">$3.5M - $5.5M MXN</p>
             <p className="text-4xl font-headline font-extrabold text-[#00423c]">{macroMetrics.midMarketCount}</p>
           </div>
@@ -575,22 +575,22 @@ export default function YieldAnalysis({ data }: { data: MarketData }) {
         </div>
       </div>
 
-      {/* Row 3: Price per m² Segmentation */}
+      {/* Row 3: Segmentación por precio/m² */}
       <div className="mb-6 print:break-inside-avoid">
-        <h3 className="font-headline font-bold text-lg text-on-surface mb-4">Price per m² Segmentation</h3>
+        <h3 className="font-headline font-bold text-lg text-on-surface mb-4">Segmentación por precio/m²</h3>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-100">
-            <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Value m²</p>
+            <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Económico</p>
             <p className="text-xs text-stone-400 mb-2">&lt; $25,000/m²</p>
             <p className="text-4xl font-headline font-extrabold text-[#00423c]">{macroMetrics.valueSqmCount}</p>
           </div>
           <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-100">
-            <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Standard m²</p>
+            <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Estándar</p>
             <p className="text-xs text-stone-400 mb-2">$25,000 - $35,000/m²</p>
             <p className="text-4xl font-headline font-extrabold text-[#00423c]">{macroMetrics.standardSqmCount}</p>
           </div>
           <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-100">
-            <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Luxury m²</p>
+            <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Alto</p>
             <p className="text-xs text-stone-400 mb-2">&gt; $35,000/m²</p>
             <p className="text-4xl font-headline font-extrabold text-[#00423c]">{macroMetrics.luxurySqmCount}</p>
           </div>
@@ -600,7 +600,7 @@ export default function YieldAnalysis({ data }: { data: MarketData }) {
       {/* Row 4: Amenity Intelligence */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8 print:break-inside-avoid">
         <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-100">
-          <h3 className="font-headline font-bold text-lg text-on-surface mb-6">Top Amenities Coverage</h3>
+          <h3 className="font-headline font-bold text-lg text-on-surface mb-6">Amenidades más frecuentes</h3>
           <div className="space-y-4">
             {macroMetrics.topAmenities.map((amenity, index) => (
               <div key={index} className="flex items-center gap-4">
@@ -622,19 +622,19 @@ export default function YieldAnalysis({ data }: { data: MarketData }) {
         </div>
         
         <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-100">
-          <h3 className="font-headline font-bold text-lg text-on-surface mb-6">Premium Indicator</h3>
-          <p className="text-sm text-stone-500 mb-4">Impact of Roof Garden or Alberca on Price/m²</p>
+          <h3 className="font-headline font-bold text-lg text-on-surface mb-6">Efecto de las amenidades premium</h3>
+          <p className="text-sm text-stone-500 mb-4">Diferencia de precio/m² entre anuncios con y sin roof garden o alberca</p>
           
           <div className="space-y-6">
             <div>
-              <p className="text-xs font-bold text-stone-400 uppercase tracking-wider mb-1">With Premium Amenities</p>
+              <p className="text-xs font-bold text-stone-400 uppercase tracking-wider mb-1">Con amenidad premium</p>
               <p className="text-2xl font-headline font-extrabold text-[#00423c]">
                 {formatCurrency(macroMetrics.avgPremiumWith)}<span className="text-lg font-medium text-stone-500">/m²</span>
               </p>
             </div>
             <div className="h-px bg-stone-100 w-full"></div>
             <div>
-              <p className="text-xs font-bold text-stone-400 uppercase tracking-wider mb-1">Without Premium Amenities</p>
+              <p className="text-xs font-bold text-stone-400 uppercase tracking-wider mb-1">Sin amenidad premium</p>
               <p className="text-2xl font-headline font-extrabold text-[#00423c]">
                 {formatCurrency(macroMetrics.avgPremiumWithout)}<span className="text-lg font-medium text-stone-500">/m²</span>
               </p>

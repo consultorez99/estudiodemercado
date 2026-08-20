@@ -144,14 +144,14 @@ export default function Sidebar({ currentView, onViewChange, data, onPrint, isOp
   };
 
   const navItems = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'inventory', label: 'Inventory', icon: Building2 },
-    { id: 'yield', label: 'Yield Analysis', icon: TrendingUp },
-    { id: 'caprate', label: 'Renta & Cap Rate', icon: Percent },
-    { id: 'hedonic', label: 'Valuación Hedónica', icon: Calculator },
-    { id: 'trends', label: 'Market Trends', icon: LineChart },
-    { id: 'archive', label: 'Archive', icon: Archive },
-    { id: 'import', label: 'AI Importer', icon: Sparkles },
+    { id: 'dashboard', label: 'Panel', icon: LayoutDashboard },
+    { id: 'inventory', label: 'Inventario', icon: Building2 },
+    { id: 'yield', label: 'Rendimiento', icon: TrendingUp },
+    { id: 'caprate', label: 'Renta y cap rate', icon: Percent },
+    { id: 'hedonic', label: 'Valuación hedónica', icon: Calculator },
+    { id: 'trends', label: 'Tendencias', icon: LineChart },
+    { id: 'archive', label: 'Archivo', icon: Archive },
+    { id: 'import', label: 'Importar', icon: Sparkles },
   ];
 
   return (
@@ -159,7 +159,7 @@ export default function Sidebar({ currentView, onViewChange, data, onPrint, isOp
       <div className="px-6 mb-10 flex justify-between items-start">
         <div>
           <h1 className="font-headline font-extrabold text-[#745853] text-xl tracking-tight">Archivist AI</h1>
-          <p className="text-[10px] uppercase tracking-[0.2em] text-stone-400 font-bold mt-1">Market Intel v1.0</p>
+          <p className="text-[10px] uppercase tracking-[0.2em] text-stone-400 font-bold mt-1">Inteligencia de mercado v1.0</p>
         </div>
         <button 
           onClick={onClose}
@@ -243,14 +243,14 @@ export default function Sidebar({ currentView, onViewChange, data, onPrint, isOp
           className="w-full bg-white border-2 border-[#00423c] text-[#00423c] py-2.5 rounded-xl font-bold text-sm hover:bg-stone-50 transition-colors flex items-center justify-center gap-2"
         >
           <Printer size={16} />
-          Print / Save as PDF
+          Imprimir o guardar en PDF
         </button>
         <button
           onClick={() => setShowClearConfirm(true)}
           className="w-full bg-red-50 text-red-600 py-2.5 rounded-xl font-bold text-sm hover:bg-red-100 transition-colors flex items-center justify-center gap-2 mt-4"
         >
           <Trash2 size={16} />
-          Start New Study
+          Empezar un estudio nuevo
         </button>
       </div>
 
@@ -259,7 +259,7 @@ export default function Sidebar({ currentView, onViewChange, data, onPrint, isOp
           <div className="bg-white rounded-2xl p-6 max-w-sm w-full shadow-xl">
             <div className="flex items-center gap-3 text-red-600 mb-4">
               <AlertTriangle size={24} />
-              <h3 className="font-bold text-lg">Clear Active Data?</h3>
+              <h3 className="font-bold text-lg">¿Limpiar la mesa de trabajo?</h3>
             </div>
             <p className="text-stone-600 text-sm mb-6">
               ¿Estás seguro de limpiar la mesa de trabajo? Asegúrate de haber guardado tu estudio en el Archive primero.

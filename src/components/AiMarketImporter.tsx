@@ -311,7 +311,7 @@ export default function AiMarketImporter({ onUpdateData }: { onUpdateData: (newD
   return (
     <div className="px-8 py-10 space-y-8 flex-1">
       <div>
-        <h1 className="text-4xl font-headline font-extrabold text-on-surface tracking-tight">AI Market Importer</h1>
+        <h1 className="text-4xl font-headline font-extrabold text-on-surface tracking-tight">Importar anuncios</h1>
         <p className="text-on-surface-variant mt-2 max-w-2xl">
           Pega el texto crudo de los anuncios o importa las capturas hechas con la extensión del navegador. La IA
           extrae y estructura los datos automáticamente.

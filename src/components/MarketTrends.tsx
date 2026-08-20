@@ -148,7 +148,7 @@ export default function MarketTrends() {
           <h3 className="text-xl font-bold text-amber-800 mb-2">Datos insuficientes</h3>
           <p className="text-amber-700 max-w-md">
             Aún no hay con qué medir plusvalía. La serie se llena sola conforme el scraper registre cambios de precio
-            en Supabase; mientras tanto, se puede alimentar archivando al menos 2 estudios en el Archive.
+            en Supabase; mientras tanto, se puede alimentar archivando al menos 2 estudios en el Archivo.
           </p>
         </div>
       ) : (

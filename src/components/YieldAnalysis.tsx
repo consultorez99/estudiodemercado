@@ -9,6 +9,9 @@ import AjustesPrecio from './AjustesPrecio';
 import type { MarketData, Property } from '../types';
 import { grupoDeZona } from '../utils/normalizarZona';
 import { formatPrice as formatCurrency, formatCompactPrice as formatCompactCurrency } from '../utils/format';
+import { preciosPorM2 } from '../utils/stats';
+import { cortesSugeridos, segmentar, type Corte } from '../utils/segmentos';
+import SegmentacionEditable from './SegmentacionEditable';
 
 interface SubjectProperty {
   name: string;
@@ -57,6 +60,54 @@ export default function YieldAnalysis({ data }: { data: MarketData }) {
   }, []);
 
   const properties: Property[] = data.properties;
+
+  // Cortes de segmentación. Editables y persistidos: el corte que interesa
+  // depende del producto que se esté evaluando, y clavarlo en el código lo
+  // condena a envejecer (ver utils/segmentos.ts). El default sale del propio
+  // dataset la primera vez que hay datos.
+  const [cortes, setCortes] = useState<{ precio: Corte | null; m2: Corte | null }>(() => {
+    try {
+      const guardado = localStorage.getItem('segmentos_cortes');
+      if (guardado) return JSON.parse(guardado);
+    } catch {
+      /* ignora */
+    }
+    return { precio: null, m2: null };
+  });
+
+  const preciosTotales = useMemo(() => properties.map((p) => p.price), [properties]);
+  const preciosM2 = useMemo(
+    () => preciosPorM2(properties, (p) => p.price, (p) => p.sqm),
+    [properties],
+  );
+
+  // Sugerencias del dataset actual: solo se adoptan si el usuario no ha fijado
+  // las suyas, para no pisarle la elección cada vez que cambia el filtro.
+  const sugeridoPrecio = useMemo(() => cortesSugeridos(preciosTotales), [preciosTotales]);
+  const sugeridoM2 = useMemo(() => cortesSugeridos(preciosM2), [preciosM2]);
+
+  const cortePrecio = cortes.precio ?? sugeridoPrecio;
+  const corteM2 = cortes.m2 ?? sugeridoM2;
+
+  const fijarCorte = (cual: 'precio' | 'm2', corte: Corte) => {
+    const next = { ...cortes, [cual]: corte };
+    setCortes(next);
+    localStorage.setItem('segmentos_cortes', JSON.stringify(next));
+  };
+
+  const restaurarCortes = () => {
+    setCortes({ precio: null, m2: null });
+    localStorage.removeItem('segmentos_cortes');
+  };
+
+  const segPrecio = useMemo(
+    () => (cortePrecio ? segmentar(preciosTotales, cortePrecio, ['Entrada', 'Medio', 'Premium'], formatCompactCurrency) : []),
+    [preciosTotales, cortePrecio],
+  );
+  const segM2 = useMemo(
+    () => (corteM2 ? segmentar(preciosM2, corteM2, ['Económico', 'Estándar', 'Alto'], formatCurrency) : []),
+    [preciosM2, corteM2],
+  );
 
   const barData = useMemo(() => {
     const locationStats: Record<string, { totalPricePerSqm: number; count: number }> = {};
@@ -125,14 +176,6 @@ export default function YieldAnalysis({ data }: { data: MarketData }) {
     let minArea = Infinity;
     let maxArea = -Infinity;
 
-    let entryLevelCount = 0;
-    let midMarketCount = 0;
-    let premiumCount = 0;
-
-    let valueSqmCount = 0;
-    let standardSqmCount = 0;
-    let luxurySqmCount = 0;
-
     const amenityCounts: Record<string, number> = {};
 
     let premiumWithPriceSqmSum = 0;
@@ -152,10 +195,6 @@ export default function YieldAnalysis({ data }: { data: MarketData }) {
       const sqm = p.sqm;
 
       totalPrice += price;
-
-      if (price < 3500000) entryLevelCount++;
-      else if (price <= 5500000) midMarketCount++;
-      else premiumCount++;
 
       let hasPremiumAmenity = false;
 
@@ -183,10 +222,6 @@ export default function YieldAnalysis({ data }: { data: MarketData }) {
 
         const pricePerSqm = price / sqm;
         totalPricePerSqm += pricePerSqm;
-
-        if (pricePerSqm < 25000) valueSqmCount++;
-        else if (pricePerSqm <= 35000) standardSqmCount++;
-        else luxurySqmCount++;
 
         if (hasPremiumAmenity) {
           premiumWithPriceSqmSum += pricePerSqm;
@@ -259,12 +294,6 @@ export default function YieldAnalysis({ data }: { data: MarketData }) {
       avgArea,
       minArea,
       maxArea,
-      entryLevelCount,
-      midMarketCount,
-      premiumCount,
-      valueSqmCount,
-      standardSqmCount,
-      luxurySqmCount,
       topAmenities,
       avgPremiumWith,
       avgPremiumWithout,
@@ -553,49 +582,26 @@ export default function YieldAnalysis({ data }: { data: MarketData }) {
         </div>
       </div>
 
-      {/* Row 2: Segmentación por precio total */}
-      <div className="mb-6 print:break-inside-avoid">
-        <h3 className="font-headline font-bold text-lg text-on-surface mb-4">Segmentación por precio total</h3>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-100">
-            <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Entrada</p>
-            <p className="text-xs text-stone-400 mb-2">&lt; $3.5M MXN</p>
-            <p className="text-4xl font-headline font-extrabold text-[#00423c]">{macroMetrics.entryLevelCount}</p>
-          </div>
-          <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-100">
-            <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Medio</p>
-            <p className="text-xs text-stone-400 mb-2">$3.5M - $5.5M MXN</p>
-            <p className="text-4xl font-headline font-extrabold text-[#00423c]">{macroMetrics.midMarketCount}</p>
-          </div>
-          <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-100">
-            <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Premium</p>
-            <p className="text-xs text-stone-400 mb-2">&gt; $5.5M MXN</p>
-            <p className="text-4xl font-headline font-extrabold text-[#00423c]">{macroMetrics.premiumCount}</p>
-          </div>
-        </div>
-      </div>
+      {/* Segmentación por precio total y por precio/m², con cortes editables */}
+      <SegmentacionEditable
+        titulo="Segmentación por precio total"
+        segmentos={segPrecio}
+        corte={cortePrecio}
+        onCambio={(c) => fijarCorte('precio', c)}
+        onRestaurar={restaurarCortes}
+        paso={100_000}
+        personalizado={cortes.precio !== null}
+      />
 
-      {/* Row 3: Segmentación por precio/m² */}
-      <div className="mb-6 print:break-inside-avoid">
-        <h3 className="font-headline font-bold text-lg text-on-surface mb-4">Segmentación por precio/m²</h3>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-100">
-            <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Económico</p>
-            <p className="text-xs text-stone-400 mb-2">&lt; $25,000/m²</p>
-            <p className="text-4xl font-headline font-extrabold text-[#00423c]">{macroMetrics.valueSqmCount}</p>
-          </div>
-          <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-100">
-            <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Estándar</p>
-            <p className="text-xs text-stone-400 mb-2">$25,000 - $35,000/m²</p>
-            <p className="text-4xl font-headline font-extrabold text-[#00423c]">{macroMetrics.standardSqmCount}</p>
-          </div>
-          <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-100">
-            <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Alto</p>
-            <p className="text-xs text-stone-400 mb-2">&gt; $35,000/m²</p>
-            <p className="text-4xl font-headline font-extrabold text-[#00423c]">{macroMetrics.luxurySqmCount}</p>
-          </div>
-        </div>
-      </div>
+      <SegmentacionEditable
+        titulo="Segmentación por precio/m²"
+        segmentos={segM2}
+        corte={corteM2}
+        onCambio={(c) => fijarCorte('m2', c)}
+        onRestaurar={restaurarCortes}
+        paso={1_000}
+        personalizado={cortes.m2 !== null}
+      />
 
       {/* Row 4: Amenity Intelligence */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8 print:break-inside-avoid">

@@ -351,18 +351,66 @@ function metricsOn(rows: TrainingRow[], model: HedonicModel): Quality {
 // mayor su varianza estimada frente a la variación real observada entre
 // colonias, más se atenúan; las de muestra abundante casi no se tocan.
 // Método de un factor común (James-Stein / empírico-Bayes, Efron & Morris 1977).
-export function shrinkColoniaEffects(rawEffects: number[], variances: number[]): number[] {
+
+// Grupos mínimos para que el modo robusto tenga poder (ver la nota adentro).
+export const MIN_GRUPOS_ROBUSTO = 4;
+export function shrinkColoniaEffects(
+  rawEffects: number[],
+  variances: number[],
+  opts: { robusto?: boolean } = {},
+): number[] {
   const k = rawEffects.length;
   if (k < 2) return rawEffects; // no hay con qué comparar variación entre colonias
 
+  // El empírico-Bayes necesita suficientes grupos para estimar la distribución
+  // de la que salen los efectos. Con dos o tres no tiene poder: un grupo
+  // legítimamente distinto y un grupo ruidoso son indistinguibles, y el
+  // estimador o aplasta a los dos o no toca a ninguno según cuál domine la
+  // varianza. (Medido: con dos zonas, una con n=16 de cada lado y un cap rate
+  // real de 3.9 %, quedaba aplastada contra el 7.4 % del mercado.)
+  // Con muestra insuficiente se devuelven los efectos crudos y se deja que la
+  // UI marque el tamaño de muestra, que es más honesto que un encogimiento
+  // arbitrario.
+  if (opts.robusto && k < MIN_GRUPOS_ROBUSTO) return rawEffects;
+
+  // `spread` es la variación observada entre grupos, el insumo de tau².
+  //
+  // En su forma simple la infla el propio grupo atípico que se quiere encoger:
+  // un grupo sostenido por un solo comparable y con un valor extremo agranda
+  // spread, y con tau² grande el encogimiento casi no actúa — al revés de lo
+  // que hace falta. (Medido: una zona con n=1 y un cap rate de 14.5% frente a
+  // un mercado de 5.7% apenas bajaba a 13.6%.)
+  //
+  // Estimarlo por MAD tiene el defecto contrario y es peor: con pocos grupos el
+  // MAD vale 0 en cuanto dos coinciden, tau² se vuelve 0 y se aplasta TODO,
+  // incluida una zona bien muestreada que de verdad es distinta.
+  //
+  // `robusto` estima la variación entre grupos usando solo los que están BIEN
+  // MEDIDOS (varianza propia por debajo de la mediana). Es lo natural: la
+  // dispersión real entre grupos se mide donde el error de medición es chico, y
+  // los grupos ruidosos se limitan a recibir el encogimiento, no a definirlo.
   const mean = rawEffects.reduce((a, b) => a + b, 0) / k;
-  const spread = rawEffects.reduce((a, b) => a + (b - mean) ** 2, 0) / k;
+  const spread = opts.robusto
+    ? (() => {
+        const corte = median(variances);
+        const confiables = rawEffects.filter((_, i) => variances[i] <= corte);
+        if (confiables.length < 2) return 0;
+        const m = confiables.reduce((a, b) => a + b, 0) / confiables.length;
+        return confiables.reduce((a, b) => a + (b - m) ** 2, 0) / confiables.length;
+      })()
+    : rawEffects.reduce((a, b) => a + (b - mean) ** 2, 0) / k;
   // Mediana, no promedio: una sola colonia sin ninguna venta en el split de
   // entrenamiento (el split test/train es aleatorio) tiene varianza estimada
   // astronómica; promediarla arrastraría el "nivel de ruido típico" y
   // sobre-encogería TODAS las colonias, no solo esa. La mediana ignora ese
   // outlier y refleja la confiabilidad típica real de la base.
-  const avgVar = median(variances);
+  const avgVar = opts.robusto
+    ? (() => {
+        const corte = median(variances);
+        const confiables = variances.filter((v) => v <= corte);
+        return confiables.length ? confiables.reduce((a, b) => a + b, 0) / confiables.length : median(variances);
+      })()
+    : median(variances);
   const tau2 = Math.max(0, spread - avgVar); // varianza "real" entre colonias, neta del ruido
 
   if (tau2 === 0) return rawEffects.map(() => 0); // sin señal real detectable -> pooling completo

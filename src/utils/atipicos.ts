@@ -27,6 +27,7 @@
 // del modelo hedónico: 0.88, o sea el $/m² baja con el tamaño).
 
 import { median } from './stats';
+import { tramoDe } from './tipologia';
 import type { Property } from '../types';
 
 // Banda de vivienda para Aguascalientes. Con la mediana real del inventario en
@@ -37,17 +38,6 @@ export const BANDA_PRECIO_M2 = { min: 8_000, max: 60_000 };
 // Cuántas desviaciones absolutas medianas se toleran. 3.5 es el valor habitual
 // (Iglewicz & Hoaglin) para la prueba de puntuación Z modificada.
 const UMBRAL_MAD = 3.5;
-
-// Tramos de superficie: el precio/m² no es comparable entre un depto de 60 m²
-// y una casa de 400 m², así que la dispersión se mide dentro de cada tramo.
-const TRAMOS: { hasta: number; nombre: string }[] = [
-  { hasta: 100, nombre: 'hasta 100 m²' },
-  { hasta: 200, nombre: '100-200 m²' },
-  { hasta: 350, nombre: '200-350 m²' },
-  { hasta: Infinity, nombre: 'más de 350 m²' },
-];
-
-const tramoDe = (sqm: number) => TRAMOS.find((t) => sqm <= t.hasta)!;
 
 export type MotivoAtipico = 'fuera_de_banda' | 'disperso';
 

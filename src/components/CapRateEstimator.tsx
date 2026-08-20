@@ -2,28 +2,8 @@ import { useState, useEffect, useMemo } from 'react';
 import { Percent, AlertCircle, TrendingUp } from 'lucide-react';
 import { loadMarketData, RENTAL_KEY } from '../store';
 import type { MarketData, Property } from '../types';
-import { grupoDeZona } from '../utils/normalizarZona';
-import { median } from '../utils/stats';
+import { capRatePorZona, MIN_COMPS } from '../utils/caprate';
 import { formatPrice } from '../utils/format';
-
-// Mapa zona -> precios/m². La llave es la canónica (colonia+municipio), no el
-// texto crudo: así el cruce venta-renta empareja la misma colonia aunque las
-// dos fuentes la escriban distinto.
-function pricePerSqmByZone(properties: Property[]): Map<string, { etiqueta: string; values: number[]; count: number }> {
-  const map = new Map<string, { etiqueta: string; values: number[]; count: number }>();
-  (properties || []).forEach((p) => {
-    const price = p.price;
-    const sqm = p.sqm;
-    if (price > 0 && sqm > 0) {
-      const { llave, etiqueta } = grupoDeZona(p);
-      const entry = map.get(llave) ?? { etiqueta, values: [], count: 0 };
-      entry.values.push(price / sqm);
-      entry.count += 1;
-      map.set(llave, entry);
-    }
-  });
-  return map;
-}
 
 const DEFAULTS = { expenseRatio: '25', vacancy: '5' };
 
@@ -61,52 +41,17 @@ export default function CapRateEstimator({ data }: { data: MarketData }) {
   const vacancy = (Number(assumptions.vacancy) || 0) / 100;
   const noiFactor = Math.max(0, (1 - vacancy) * (1 - expenseRatio));
 
-  const rows = useMemo(() => {
-    // La venta llega recortada por la barra de filtros; la renta NO se filtra:
-    // "precio máximo" y "etapa de proyecto" describen inventario en venta y no
-    // tienen lectura sobre una renta mensual. El cruce por zona hace el resto —
-    // al filtrar una colonia, solo sobrevive la fila de esa colonia.
-    const saleZones = pricePerSqmByZone(data?.properties || []);
-    const rentZones = pricePerSqmByZone(rentalData);
+  // El cálculo vive en utils/caprate.ts: estratifica por tramo de superficie
+  // antes de cruzar venta contra renta, y encoge las zonas de muestra chica.
+  //
+  // La venta llega recortada por la barra de filtros; la renta NO se filtra:
+  // "precio máximo" y "etapa de proyecto" describen inventario en venta y no
+  // tienen lectura sobre una renta mensual. El cruce por zona hace el resto.
+  const { filas, capRateMercado, zonasSinTramoComun } = useMemo(
+    () => capRatePorZona(data?.properties || [], rentalData, noiFactor),
+    [data, rentalData, noiFactor],
+  );
 
-    const result: {
-      zone: string;
-      salePerSqm: number;
-      rentPerSqm: number;
-      grossYield: number;
-      netCapRate: number;
-      paybackYears: number;
-      saleN: number;
-      rentN: number;
-    }[] = [];
-
-    rentZones.forEach((rent, llave) => {
-      const sale = saleZones.get(llave);
-      if (!sale) return; // need both rent and sale comps in the zone
-      const salePerSqm = median(sale.values);
-      const rentPerSqm = median(rent.values); // monthly
-      if (salePerSqm <= 0 || rentPerSqm <= 0) return;
-      const grossYield = (rentPerSqm * 12) / salePerSqm;
-      const netCapRate = grossYield * noiFactor;
-      result.push({
-        zone: sale.etiqueta,
-        salePerSqm,
-        rentPerSqm,
-        grossYield,
-        netCapRate,
-        // Con el cap rate NETO, no el bruto: los años de recuperación deben
-        // contar la renta que de verdad queda después de vacancia y gastos,
-        // que es la misma cifra de la columna de al lado.
-        paybackYears: netCapRate > 0 ? 1 / netCapRate : 0,
-        saleN: sale.count,
-        rentN: rent.count,
-      });
-    });
-
-    return result.sort((a, b) => b.netCapRate - a.netCapRate);
-  }, [data, rentalData, noiFactor]);
-
-  const marketCapRate = rows.length > 0 ? median(rows.map((r) => r.netCapRate)) : 0;
   const hasRental = rentalData.length > 0;
 
   const inputCls = 'w-full bg-surface-container-lowest border border-stone-200 rounded-lg px-3 py-2 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-[#00423c]/50';
@@ -115,9 +60,9 @@ export default function CapRateEstimator({ data }: { data: MarketData }) {
     <div className="flex-1 p-8 bg-surface overflow-y-auto">
       <div className="mb-8">
         <h2 className="font-headline font-bold text-3xl text-on-surface flex items-center gap-3">
-          <Percent className="text-[#00423c]" size={30} /> Estimador de Renta & Cap Rate
+          <Percent className="text-[#00423c]" size={30} /> Renta y cap rate
         </h2>
-        <p className="text-on-surface-variant mt-2">Rendimiento de inversión por zona: cruza precio de venta vs. renta de mercado.</p>
+        <p className="text-on-surface-variant mt-2">Rendimiento por zona, cruzando venta y renta del mismo tipo de producto.</p>
       </div>
 
       {/* Assumptions */}
@@ -135,7 +80,7 @@ export default function CapRateEstimator({ data }: { data: MarketData }) {
           </div>
           <div className="p-4 rounded-xl bg-[#00423c]/5 border border-[#00423c]/10">
             <p className="text-xs font-bold text-stone-500 uppercase tracking-wider mb-1">Cap rate neto de mercado (mediana)</p>
-            <p className="text-3xl font-headline font-extrabold text-[#00423c]">{rows.length > 0 ? `${(marketCapRate * 100).toFixed(1)}%` : '—'}</p>
+            <p className="text-3xl font-headline font-extrabold text-[#00423c]">{filas.length > 0 ? `${(capRateMercado * 100).toFixed(1)}%` : '—'}</p>
           </div>
         </div>
       </div>
@@ -149,9 +94,18 @@ export default function CapRateEstimator({ data }: { data: MarketData }) {
             Se guardan en un almacén aparte y aquí se cruzan con tus precios de venta para calcular el cap rate por zona.
           </p>
         </div>
-      ) : rows.length === 0 ? (
+      ) : filas.length === 0 ? (
         <div className="bg-amber-50 border border-amber-200 rounded-2xl p-8 text-center text-amber-700">
-          Tienes {rentalData.length} comparables de renta, pero ninguna zona coincide con tus datos de venta. Captura venta y renta de las mismas colonias.
+          Tienes {rentalData.length} comparables de renta, pero no hay nada comparable que cruzar.
+          {zonasSinTramoComun.length > 0 ? (
+            <>
+              {' '}En {zonasSinTramoComun.join(', ')} hay venta y renta, pero de tamaños distintos (p. ej. se venden
+              casas grandes y se rentan departamentos chicos), y cruzarlos daría un rendimiento que solo refleja la
+              diferencia de tamaño.
+            </>
+          ) : (
+            ' Captura venta y renta de las mismas colonias.'
+          )}
         </div>
       ) : (
         <div className="bg-white rounded-2xl shadow-sm border border-stone-100 overflow-hidden">
@@ -159,36 +113,74 @@ export default function CapRateEstimator({ data }: { data: MarketData }) {
             <table className="w-full text-left border-collapse min-w-[760px]">
               <thead>
                 <tr className="border-b border-stone-100">
-                  {['Zona', 'Venta $/m²', 'Renta $/m²·mes', 'Yield bruto', 'Cap rate neto', 'Años de renta (neta)'].map((h) => (
+                  {['Zona', 'Venta $/m²', 'Renta $/m²·mes', 'Yield bruto', 'Cap rate neto', 'Años de renta (neta)', 'Tipologías cruzadas'].map((h) => (
                     <th key={h} className="py-4 px-6 text-xs font-bold uppercase tracking-widest text-stone-400">{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100">
-                {rows.map((r) => (
-                  <tr key={r.zone} className="hover:bg-stone-50/50">
-                    <td className="py-4 px-6 font-bold text-on-surface">
-                      {r.zone}
-                      <span className="block text-[10px] font-medium text-stone-400">venta n={r.saleN} · renta n={r.rentN}</span>
-                    </td>
-                    <td className="py-4 px-6 text-sm text-stone-600">{formatPrice(r.salePerSqm)}</td>
-                    <td className="py-4 px-6 text-sm text-stone-600">{formatPrice(r.rentPerSqm)}</td>
-                    <td className="py-4 px-6 text-sm font-semibold text-stone-700">{(r.grossYield * 100).toFixed(1)}%</td>
-                    <td className="py-4 px-6">
-                      <span className={`inline-flex items-center gap-1 font-headline font-extrabold ${r.netCapRate >= 0.06 ? 'text-green-600' : r.netCapRate >= 0.045 ? 'text-[#00423c]' : 'text-red-600'}`}>
-                        {r.netCapRate >= 0.06 && <TrendingUp size={15} />}
-                        {(r.netCapRate * 100).toFixed(1)}%
-                      </span>
-                    </td>
-                    <td className="py-4 px-6 text-sm text-stone-600">{r.paybackYears.toFixed(0)} años</td>
-                  </tr>
-                ))}
+                {filas.map((r) => {
+                  // Se encogió de forma apreciable: hay que poder ver el crudo.
+                  const encogida = Math.abs(r.capRateNeto - r.capRateNetoCrudo) / Math.max(r.capRateNetoCrudo, 1e-9) > 0.05;
+                  return (
+                    <tr key={r.llave} className="hover:bg-stone-50/50">
+                      <td className="py-4 px-6 font-bold text-on-surface">
+                        {r.zona}
+                        <span className="block text-[10px] font-medium text-stone-400">
+                          venta n={r.nVenta} · renta n={r.nRenta}
+                          {r.muestraChica && <span className="text-amber-600"> · muestra chica</span>}
+                        </span>
+                      </td>
+                      <td className="py-4 px-6 text-sm text-stone-600">{formatPrice(r.ventaM2)}</td>
+                      <td className="py-4 px-6 text-sm text-stone-600">{formatPrice(r.rentaM2)}</td>
+                      <td className="py-4 px-6 text-sm font-semibold text-stone-700">{(r.yieldBruto * 100).toFixed(1)}%</td>
+                      <td className="py-4 px-6">
+                        <span className={`inline-flex items-center gap-1 font-headline font-extrabold ${r.capRateNeto >= 0.06 ? 'text-green-600' : r.capRateNeto >= 0.045 ? 'text-[#00423c]' : 'text-red-600'}`}>
+                          {r.capRateNeto >= 0.06 && <TrendingUp size={15} />}
+                          {(r.capRateNeto * 100).toFixed(1)}%
+                        </span>
+                        {encogida && (
+                          <span
+                            className="block text-[10px] text-stone-400"
+                            title="El dato crudo no se sostiene con esta muestra, así que se atrae hacia el cap rate de mercado"
+                          >
+                            crudo {(r.capRateNetoCrudo * 100).toFixed(1)}%
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-4 px-6 text-sm text-stone-600">{r.aniosRenta.toFixed(0)} años</td>
+                      <td className="py-4 px-6 text-xs text-stone-500">
+                        {r.celdas.map((c) => (
+                          <span key={c.tramo} className="block whitespace-nowrap">
+                            {c.tramo} <span className="text-stone-400">({c.nVenta}v/{c.nRenta}r)</span>
+                          </span>
+                        ))}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
+          {zonasSinTramoComun.length > 0 && (
+            <div className="px-6 py-3 bg-amber-50/60 border-t border-amber-200 text-xs text-amber-800 flex items-start gap-2">
+              <AlertCircle size={14} className="shrink-0 mt-0.5" />
+              <span>
+                Fuera de la tabla: en {zonasSinTramoComun.join(', ')} hay venta y renta, pero de tamaños distintos —
+                lo que se vende y lo que se renta no son el mismo producto, así que cruzarlos daría un rendimiento que
+                solo refleja la diferencia de tamaño. Captura renta del mismo rango de superficie para que aparezcan.
+              </span>
+            </div>
+          )}
           <div className="p-4 bg-stone-50 border-t border-stone-100 text-xs text-stone-400">
             Cap rate neto = (renta anual × {(noiFactor * 100).toFixed(0)}% tras vacancia y gastos) ÷ precio de venta. Los años de renta se
             cuentan sobre esa renta neta (1 ÷ cap rate neto), no sobre la bruta. Verde ≥ 6% · rojo &lt; 4.5%.
+            <span className="block mt-2">
+              Venta y renta se cruzan <b>dentro del mismo tramo de superficie</b>: comparar la renta de un departamento
+              chico contra el precio de una casa grande mide tamaño, no rentabilidad. Las zonas con menos de {MIN_COMPS}{' '}
+              comparables por lado se marcan y, cuando hay suficientes zonas para estimarlo, se atraen hacia el cap rate
+              de mercado en vez de presentarse como hallazgos.
+            </span>
           </div>
         </div>
       )}

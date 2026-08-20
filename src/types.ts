@@ -35,6 +35,9 @@ export interface Property {
   // Flag colonia_confiable del scraper: false = la colonia viene de un
   // fallback de geocoding, no de la fuente. null = la fuente no trae el dato.
   coloniaConfiable: boolean | null;
+  // Identidad estable del anuncio en Supabase. Es la llave para cruzarlo con
+  // el historial de precios; ausente en lo capturado a mano.
+  hashDedupe: string | null;
   url?: string;
 }
 

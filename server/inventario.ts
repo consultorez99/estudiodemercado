@@ -44,6 +44,7 @@ export type Operacion = 'venta' | 'renta';
 // Fila tal como la devuelve Postgres (subconjunto que la app usa).
 export interface FilaInventario {
   id: number;
+  hash_dedupe?: string | null;
   fuente: string | null;
   url: string | null;
   precio?: number | null;
@@ -65,7 +66,7 @@ export interface FilaInventario {
 }
 
 const COLUMNAS_COMUNES =
-  'id, fuente, url, tipo, area_m2, area_lote_m2, recamaras, banos, cajones, ' +
+  'id, hash_dedupe, fuente, url, tipo, area_m2, area_lote_m2, recamaras, banos, cajones, ' +
   'colonia_canonica, colonia_confiable, zona, amenidades, fecha_publicacion, ' +
   'fecha_primera_vista, fecha_captura';
 
@@ -106,6 +107,9 @@ export function aProperty(fila: FilaInventario, operacion: Operacion, idx = 0) {
     fecha_primera_vista: fila.fecha_primera_vista,
     fecha_captura: fila.fecha_captura,
     colonia_confiable: fila.colonia_confiable,
+    // Identidad estable del anuncio: con ella la app cruza el inventario con
+    // el historial de precios (/api/precios) sin depender de la URL.
+    hash_dedupe: fila.hash_dedupe ?? null,
     url: fila.url ?? undefined,
   };
 }

@@ -5,6 +5,7 @@ import {
 } from 'recharts';
 import ProformaPanel from './ProformaPanel';
 import MarketLiquidity from './MarketLiquidity';
+import AjustesPrecio from './AjustesPrecio';
 import type { MarketData, Property } from '../types';
 import { grupoDeZona } from '../utils/normalizarZona';
 import { formatPrice as formatCurrency, formatCompactPrice as formatCompactCurrency } from '../utils/format';
@@ -519,6 +520,9 @@ export default function YieldAnalysis({ data }: { data: MarketData }) {
 
       {/* Market liquidity — days on market */}
       <MarketLiquidity properties={properties} />
+
+      {/* Ajustes de precio: la otra mitad de la liquidez — cuánto hay que ceder */}
+      <AjustesPrecio properties={properties} />
 
       {/* Row 1: Macro Metrics & Areas */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-6 print:break-inside-avoid">

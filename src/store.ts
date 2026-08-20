@@ -61,6 +61,7 @@ export function migrateProperty(raw: any, fallbackId = 0): Property {
     primeraVezVisto: toIsoOrNull(raw?.primeraVezVisto ?? raw?.fecha_primera_vista),
     ultimaVezVisto: toIsoOrNull(raw?.ultimaVezVisto ?? raw?.fecha_captura),
     coloniaConfiable: toBoolOrNull(raw?.coloniaConfiable ?? raw?.colonia_confiable),
+    hashDedupe: raw?.hashDedupe ?? raw?.hash_dedupe ? String(raw.hashDedupe ?? raw.hash_dedupe) : null,
     url: raw?.url ? String(raw.url) : undefined,
   };
 }

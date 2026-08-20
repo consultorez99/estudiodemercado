@@ -9,6 +9,7 @@ import { createWorksetStore, toWorksetRecord, WORKSET_KEYS, type WorksetKey } fr
 import { createInboxStore } from './inbox.ts';
 import { createIngestRouter, ingestWarnings } from './ingest.ts';
 import { createInventarioRouter } from './inventario.ts';
+import { createPreciosRouter } from './precios.ts';
 
 // Local dev: load .env.local (AI Studio convention) then .env.
 // In production (Cloud Run / AI Studio) the var is injected into process.env directly.
@@ -342,6 +343,10 @@ app.put('/api/workset/:key', async (req, res) => {
 // --- Inventario (lectura desde Supabase) -------------------------------------
 // Va DENTRO del gate de /api (mismo X-Api-Token que el resto de la app).
 app.use('/api/inventario', createInventarioRouter());
+
+// Historial de precios: alimenta el descuento sobre precio de lista y el
+// índice continuo, sin depender de estudios archivados a mano.
+app.use('/api/precios', createPreciosRouter());
 
 // --- Ingest del inventario hacia Supabase (Fase B) ---------------------------
 // Contrato versionado que consume el scraper (export_para_app.py). Va FUERA del

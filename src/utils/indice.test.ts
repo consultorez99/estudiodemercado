@@ -33,7 +33,7 @@ describe('indiceAnunciosRepetidos', () => {
     expect(r.apreciacionIngenua!).toBeGreaterThan(1);
   });
 
-  it('usa la mediana: un error de captura corregido no arrastra el índice', () => {
+  it('un error de captura corregido no arrastra el índice (media recortada)', () => {
     const antes = [
       ...Array.from({ length: 5 }, (_, i) => anuncio(`https://p.mx/${i + 1}`, 3_000_000)),
       anuncio('https://p.mx/99', 450_000), // precio mal capturado

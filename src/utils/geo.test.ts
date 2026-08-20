@@ -22,6 +22,7 @@ const base: Property = {
   primeraVezVisto: null,
   ultimaVezVisto: null,
   coloniaConfiable: true,
+  hashDedupe: null,
 };
 
 const prop = (over: Partial<Property>): Property => ({ ...base, ...over });

@@ -7,6 +7,7 @@ import { loadHistory, migrateMarketData } from '../store';
 import { apiFetch } from '../api';
 import { formatPrice as formatCurrency } from '../utils/format';
 import { indiceAnunciosRepetidos, MIN_EMPAREJADOS } from '../utils/indice';
+import { indiceDesdeHistorial, type ObservacionPrecio } from '../utils/precios';
 import type { SavedStudy } from '../types';
 
 export default function MarketTrends() {
@@ -31,30 +32,76 @@ export default function MarketTrends() {
     })();
   }, []);
 
+  // Historial de precios de Supabase. Cuando existe, la serie sale de ahí:
+  // es continua y no depende de que el usuario recuerde archivar un estudio en
+  // cada corrida. Los estudios archivados quedan como respaldo.
+  const [historial, setHistorial] = useState<ObservacionPrecio[]>([]);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await apiFetch('/api/precios');
+        if (!res.ok) return; // 503 = Supabase sin configurar; se usa el respaldo
+        const body = await res.json();
+        if (Array.isArray(body?.observaciones)) setHistorial(body.observaciones);
+      } catch {
+        // Sin servidor, la vista sigue con los estudios archivados.
+      }
+    })();
+  }, []);
+
+  const serieHistorial = useMemo(() => indiceDesdeHistorial(historial), [historial]);
+  // Hace falta al menos un tramo con muestra emparejada para que la serie
+  // continua diga algo; si no, se cae a los estudios archivados.
+  const usaHistorial = serieHistorial.filter((p) => p.cambioPeriodo !== null).length > 0;
+
   // Índice de anuncios repetidos: solo compara los anuncios presentes en ambos
   // periodos, así el número mide mercado y no cambio de muestra (ver
   // utils/indice.ts). Se conserva el promedio simple para poder contrastarlos.
   const indice = useMemo(() => indiceAnunciosRepetidos(history), [history]);
 
-  const chartData = useMemo(
-    () =>
-      indice.puntos.map((p) => ({
-        name: p.etiqueta,
-        date: new Intl.DateTimeFormat('es-MX', { month: 'short', year: 'numeric' }).format(new Date(p.fecha)),
+  const chartData = useMemo(() => {
+    if (usaHistorial) {
+      return serieHistorial.map((p) => ({
+        name: p.periodo,
+        date: new Intl.DateTimeFormat('es-MX', { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(
+          new Date(`${p.periodo}-01T00:00:00Z`),
+        ),
         indice: Math.round(p.indice * 10) / 10,
-        promedioM2: Math.round(p.promedioM2),
+        promedioM2: 0,
         nEmparejados: p.nEmparejados,
-        nTotal: p.nTotal,
-        cambio: p.cambioMediano,
-      })),
-    [indice],
-  );
+        nTotal: p.nEmparejados,
+        cambio: p.cambioPeriodo,
+      }));
+    }
+    return indice.puntos.map((p) => ({
+      name: p.etiqueta,
+      date: new Intl.DateTimeFormat('es-MX', { month: 'short', year: 'numeric' }).format(new Date(p.fecha)),
+      indice: Math.round(p.indice * 10) / 10,
+      promedioM2: Math.round(p.promedioM2),
+      nEmparejados: p.nEmparejados,
+      nTotal: p.nTotal,
+      cambio: p.cambioPeriodo,
+    }));
+  }, [usaHistorial, serieHistorial, indice]);
 
-  const appreciationRate = indice.apreciacion === null ? null : indice.apreciacion * 100;
+  const apreciacionHistorial =
+    serieHistorial.length >= 2
+      ? serieHistorial[serieHistorial.length - 1].indice / serieHistorial[0].indice - 1
+      : null;
+
+  const appreciationRate = usaHistorial
+    ? apreciacionHistorial === null
+      ? null
+      : apreciacionHistorial * 100
+    : indice.apreciacion === null
+      ? null
+      : indice.apreciacion * 100;
   const ingenua = indice.apreciacionIngenua === null ? null : indice.apreciacionIngenua * 100;
   // Cuánto del "crecimiento" que reportaba el cálculo anterior era en realidad
   // cambio de composición de la muestra.
-  const brecha = appreciationRate !== null && ingenua !== null ? ingenua - appreciationRate : null;
+  const brecha =
+    !usaHistorial && appreciationRate !== null && ingenua !== null ? ingenua - appreciationRate : null;
 
   const CustomTooltip = ({ active, payload }: any) => {
     if (active && payload && payload.length) {
@@ -69,7 +116,7 @@ export default function MarketTrends() {
               ? `${data.nEmparejados} anuncios comparables con el periodo anterior`
               : 'Primer periodo (base 100)'}
             {data.cambio !== null && data.cambio !== undefined && (
-              <> · {data.cambio >= 0 ? '+' : ''}{(data.cambio * 100).toFixed(1)}% mediano</>
+              <> · {data.cambio >= 0 ? '+' : ''}{(data.cambio * 100).toFixed(1)}% típico</>
             )}
           </p>
           <p className="text-xs text-stone-400 mt-2">
@@ -88,7 +135,11 @@ export default function MarketTrends() {
           <TrendingUp className="text-[#00423c]" size={32} />
           Tendencias de mercado
         </h2>
-        <p className="text-on-surface-variant mt-2">Plusvalía medida sobre los estudios archivados, comparando los mismos anuncios entre periodos.</p>
+        <p className="text-on-surface-variant mt-2">
+          {usaHistorial
+            ? 'Plusvalía medida sobre el historial de precios del scraper, comparando cada anuncio consigo mismo entre meses.'
+            : 'Plusvalía medida sobre los estudios archivados, comparando los mismos anuncios entre periodos.'}
+        </p>
       </div>
 
       {chartData.length < 2 ? (
@@ -96,9 +147,8 @@ export default function MarketTrends() {
           <AlertCircle className="text-amber-500 mb-4" size={48} />
           <h3 className="text-xl font-bold text-amber-800 mb-2">Datos insuficientes</h3>
           <p className="text-amber-700 max-w-md">
-            Se requieren al menos 2 estudios guardados en el Archive para calcular plusvalía. El índice compara los
-            mismos anuncios entre un estudio y el siguiente, así que conviene archivar el estudio en cada corrida del
-            scraper.
+            Aún no hay con qué medir plusvalía. La serie se llena sola conforme el scraper registre cambios de precio
+            en Supabase; mientras tanto, se puede alimentar archivando al menos 2 estudios en el Archive.
           </p>
         </div>
       ) : (
@@ -111,7 +161,8 @@ export default function MarketTrends() {
               </p>
               <p className="text-xs text-stone-400">
                 De {chartData[0].date} a {chartData[chartData.length - 1].date} · solo anuncios presentes en ambos
-                periodos
+                periodos ·{' '}
+                {usaHistorial ? 'historial de precios del scraper' : 'estudios archivados'}
               </p>
             </div>
             <div className={`px-6 py-3 rounded-xl flex items-center gap-3 ${appreciationRate !== null && appreciationRate >= 0 ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`}>
@@ -152,7 +203,11 @@ export default function MarketTrends() {
           {/* Chart */}
           <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-100">
             <h3 className="font-headline font-bold text-lg text-on-surface mb-1">Índice de precios (base 100)</h3>
-            <p className="text-xs text-stone-400 mb-6">Encadena la variación mediana de los anuncios que siguen publicados entre un estudio y el siguiente.</p>
+            <p className="text-xs text-stone-400 mb-6">
+              {usaHistorial
+                ? 'Encadena la variación típica de los anuncios que siguen publicados, mes a mes, desde el historial de precios. No depende de archivar estudios.'
+                : 'Encadena la variación típica de los anuncios que siguen publicados entre un estudio y el siguiente.'}
+            </p>
             <div className="h-[400px] w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={chartData} margin={{ top: 20, right: 30, left: 20, bottom: 20 }}>

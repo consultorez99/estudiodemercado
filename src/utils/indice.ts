@@ -11,9 +11,10 @@
 // mismos inmuebles en ambos periodos. Aquí el emparejamiento es por URL, que es
 // la identidad estable del anuncio en el portal.
 //
-// Se usa la MEDIANA de los cambios individuales, no el promedio: un anuncio que
-// corrige un error de captura (de $450,000 a $4,500,000) multiplicaría la media
-// por sí solo.
+// Se usa una MEDIA RECORTADA de los cambios individuales: el promedio simple
+// lo multiplica un anuncio que corrige un error de captura (de $450,000 a
+// $4,500,000), y la mediana da exactamente 0 mientras menos de la mitad del
+// inventario se mueva, que es el caso normal. Ver stats.ts.
 //
 // Limitación honesta que la UI debe comunicar: esto mide cambios de precio de
 // LISTA sobre anuncios que siguen publicados. Los que se vendieron desaparecen
@@ -21,7 +22,7 @@
 // sea el índice tiende a subestimar la apreciación real. No hay forma de
 // corregirlo sin datos de cierre, que en México no son públicos.
 
-import { median } from './stats';
+import { mediaRecortada } from './stats';
 import type { Property, SavedStudy } from '../types';
 
 export interface PuntoIndice {
@@ -29,7 +30,7 @@ export interface PuntoIndice {
   etiqueta: string;
   indice: number; // base 100 en el primer periodo
   nEmparejados: number; // anuncios comparables con el periodo anterior
-  cambioMediano: number | null; // variación mediana vs. el periodo anterior
+  cambioPeriodo: number | null; // variación (media recortada) vs. el periodo anterior
   // Promedio simple de precio/m², el cálculo anterior. Se conserva para poder
   // mostrar la diferencia entre ambos: es la evidencia del sesgo de composición.
   promedioM2: number;
@@ -76,7 +77,7 @@ export function indiceAnunciosRepetidos(estudios: SavedStudy[]): ResultadoIndice
   for (let i = 0; i < ordenados.length; i++) {
     const actual = ordenados[i];
     const props = actual.data.properties;
-    let cambioMediano: number | null = null;
+    let cambioPeriodo: number | null = null;
     let nEmparejados = 0;
 
     if (i > 0) {
@@ -95,8 +96,10 @@ export function indiceAnunciosRepetidos(estudios: SavedStudy[]): ResultadoIndice
       nEmparejados = cambios.length;
 
       if (nEmparejados >= MIN_EMPAREJADOS) {
-        cambioMediano = median(cambios);
-        indice *= 1 + cambioMediano;
+        // Media recortada: robusta al dato corrupto pero sensible a que solo
+        // una parte del inventario se mueva (ver stats.ts).
+        cambioPeriodo = mediaRecortada(cambios);
+        indice *= 1 + cambioPeriodo;
       } else {
         // Sin muestra emparejada el índice NO se mueve: es mejor una serie
         // plana y declarada que un salto inventado con dos anuncios.
@@ -109,7 +112,7 @@ export function indiceAnunciosRepetidos(estudios: SavedStudy[]): ResultadoIndice
       etiqueta: actual.name,
       indice,
       nEmparejados,
-      cambioMediano,
+      cambioPeriodo,
       promedioM2: promedioM2(props),
       nTotal: props.length,
     });

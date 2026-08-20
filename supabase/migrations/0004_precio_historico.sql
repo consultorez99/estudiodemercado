@@ -53,8 +53,13 @@ begin
     return new;
   end if;
 
-  insert into public.precio_historico (tabla, hash_dedupe, precio, precio_previo)
-  values (v_tabla, new.hash_dedupe, v_precio, v_precio_previo);
+  -- Se sella con la fecha del LOTE (fecha_captura), no con now(). Son casi lo
+  -- mismo en la corrida semanal, pero no en un backfill o en una reimportación
+  -- de datos viejos: ahí now() aplastaría todo el historial contra el instante
+  -- de la escritura y la serie perdería su dimensión temporal, que es justo lo
+  -- único que hace útil a esta tabla.
+  insert into public.precio_historico (tabla, hash_dedupe, precio, precio_previo, observado_en)
+  values (v_tabla, new.hash_dedupe, v_precio, v_precio_previo, coalesce(new.fecha_captura, now()));
 
   return new;
 end;

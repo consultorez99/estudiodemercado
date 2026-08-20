@@ -43,6 +43,7 @@ describe('migrateProperty', () => {
       primeraVezVisto: '2026-06-22T22:12:21.000Z',
       ultimaVezVisto: '2026-08-17T15:23:48.000Z',
       coloniaConfiable: true,
+      hashDedupe: 'a1b2c3',
       url: 'https://x.mx/1',
     };
     const p = migrateProperty(modern);

@@ -30,6 +30,14 @@ const toBoolOrNull = (v: unknown): boolean | null => {
   return !(v === 0 || v === '0' || v === 'false');
 };
 
+// Acepta ISO o cualquier fecha parseable; descarta lo que no lo sea (un string
+// basura guardado como fecha produciría "Invalid Date" en toda la UI).
+const toIsoOrNull = (v: unknown): string | null => {
+  if (typeof v !== 'string' || !v.trim()) return null;
+  const t = Date.parse(v);
+  return Number.isFinite(t) ? new Date(t).toISOString() : null;
+};
+
 const STATUSES: PropertyStatus[] = ['Preventa', 'Nuevo', 'Usado'];
 
 export function migrateProperty(raw: any, fallbackId = 0): Property {
@@ -49,7 +57,11 @@ export function migrateProperty(raw: any, fallbackId = 0): Property {
     operation: raw?.operation === 'renta' ? 'renta' : 'venta',
     daysOnMarket: typeof raw?.daysOnMarket === 'number' ? raw.daysOnMarket : null,
     importedAt: typeof raw?.importedAt === 'string' ? raw.importedAt : null,
+    fechaPublicacion: toIsoOrNull(raw?.fechaPublicacion ?? raw?.fecha_publicacion),
+    primeraVezVisto: toIsoOrNull(raw?.primeraVezVisto ?? raw?.fecha_primera_vista),
+    ultimaVezVisto: toIsoOrNull(raw?.ultimaVezVisto ?? raw?.fecha_captura),
     coloniaConfiable: toBoolOrNull(raw?.coloniaConfiable ?? raw?.colonia_confiable),
+    hashDedupe: raw?.hashDedupe ?? raw?.hash_dedupe ? String(raw.hashDedupe ?? raw.hash_dedupe) : null,
     url: raw?.url ? String(raw.url) : undefined,
   };
 }

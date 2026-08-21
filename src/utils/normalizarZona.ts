@@ -10,15 +10,29 @@
 // Orden de señales del parser (de más a menos confiable):
 //   1. "Col. X" dentro del string — marca explícita de colonia.
 //   2. Primer segmento antes de la coma, limpiando prefijos genéricos.
-// Si no se identifica colonia o municipio, la fila queda confiable=false y se
-// agrupa en el bucket "Otras zonas de {municipio} (ubicación aproximada)".
+// Si no se identifica colonia, la fila queda confiable=false y se agrupa en el
+// bucket "Otras zonas de {municipio} (ubicación aproximada)".
+//
+// `confiable` NO exige que el municipio venga explícito. Exigirlo apagaba en
+// silencio dos funciones del Dashboard: ni un solo anuncio lo cumplía (0 de 45
+// en la semilla, 0 de 469 en el scraper), así que el ranking "Precio por m² por
+// Zona" quedaba oculto y el combobox colapsaba las 23 colonias en un único
+// bucket "Otras zonas". La causa está aguas arriba: el pipeline guarda colonia
+// y municipio en columnas separadas (colonia='Gral. Ignacio Zaragoza',
+// zona='Jesús María') y a `Property.location` solo viaja la colonia, así que el
+// municipio nunca puede venir en el string. Mientras eso no se corrija en el
+// contrato de datos, asumir Aguascalientes —capital y grueso del mercado— y
+// marcarlo con `municipioExplicito: false` es más útil y más honesto que
+// declarar toda la base inutilizable. Es la misma decisión que ya tomaba
+// utils/geo.ts para exportar el GeoJSON.
 //
 // Los casos que el parser no pueda resolver se corrigen a mano en
 // overrides_zonas.json (llave = string crudo exacto), nunca hardcodeados aquí.
 //
-// Nota: utils/location.ts (canonicalZone) sigue siendo la llave del modelo
-// hedónico/cap rate/liquidez; este módulo alimenta el Dashboard. No se
-// unificaron para no alterar la calibración del modelo.
+// Este módulo es la ÚNICA definición de zona de la app: lo consumen el
+// Dashboard, yield, cap rate, liquidez, el modelo hedónico y el export a SIG,
+// todos por medio de grupoDeZona(). El antiguo utils/location.ts quedó
+// eliminado.
 
 import overridesRaw from './overrides_zonas.json';
 
@@ -27,6 +41,11 @@ export interface ZonaNormalizada {
   municipio: string;
   llave: string; // canónica: "colonia|municipio" en minúsculas sin acentos ('' si no hay colonia)
   confiable: boolean;
+  // true = el municipio venía en el string; false = se asumió Aguascalientes.
+  // Va aparte de `confiable` a propósito: que el municipio no venga explícito
+  // NO invalida la zona (ver la nota sobre confiable más abajo), pero sí es
+  // información que el usuario y el SIG deben poder ver y filtrar.
+  municipioExplicito: boolean;
 }
 
 // Fila mínima que este módulo sabe clasificar (Property la cumple).
@@ -125,6 +144,7 @@ export function normalizarZona(raw: string): ZonaNormalizada {
       municipio: override.municipio,
       llave: `${slug(override.colonia)}|${slug(override.municipio)}`,
       confiable: override.confiable ?? true,
+      municipioExplicito: true, // el override lo declara a mano
     };
   }
 
@@ -134,7 +154,7 @@ export function normalizarZona(raw: string): ZonaNormalizada {
     .filter((s) => s && slug(s) !== 'mexico');
 
   if (segmentos.length === 0) {
-    return { colonia: '', municipio: 'Aguascalientes', llave: '', confiable: false };
+    return { colonia: '', municipio: 'Aguascalientes', llave: '', confiable: false, municipioExplicito: false };
   }
 
   // Señal 1: el último segmento "Col. X" (en direcciones completas es la
@@ -185,18 +205,21 @@ export function normalizarZona(raw: string): ZonaNormalizada {
   // colonia — no hay colonia identificable y el bucket debe ser el suyo.
   const muniComoColonia = matchMunicipio(nombre);
   if (!viaMarcaCol && muniComoColonia) {
-    return { colonia: '', municipio: muniComoColonia, llave: '', confiable: false };
+    return { colonia: '', municipio: muniComoColonia, llave: '', confiable: false, municipioExplicito: true };
   }
 
   const colonia = titleCase(nombre);
   const municipioFinal = municipio ?? 'Aguascalientes';
-  const confiable = municipioDetectado && colonia !== '' && !esDireccion;
+  // Confiable = se identificó una colonia y el string no era una dirección de
+  // calle. El municipio explícito se reporta aparte (ver la nota de cabecera).
+  const confiable = colonia !== '' && !esDireccion;
 
   return {
     colonia,
     municipio: municipioFinal,
     llave: colonia ? `${slug(colonia)}|${slug(municipioFinal)}` : '',
     confiable,
+    municipioExplicito: municipioDetectado,
   };
 }
 
@@ -226,6 +249,31 @@ export const llaveOtras = (municipio: string): string => `${OTRAS_PREFIX}${slug(
 
 export const etiquetaOtras = (municipio: string, aproximada = false): string =>
   `Otras zonas de ${municipio}${aproximada ? ' (ubicación aproximada)' : ''}`;
+
+// Etiqueta de display de una zona. El municipio solo se muestra cuando NO es
+// la capital, que es el caso por defecto y añadirlo a todas sería ruido.
+export const etiquetaZona = (z: ZonaNormalizada): string =>
+  z.municipio === 'Aguascalientes' ? z.colonia : `${z.colonia} · ${z.municipio}`;
+
+export interface GrupoZonaFila {
+  llave: string; // con qué agrupar
+  etiqueta: string; // cómo mostrarlo
+  confiable: boolean;
+}
+
+// Criterio ÚNICO de agrupación por zona para todas las vistas analíticas
+// (ranking, yield, cap rate, liquidez, modelo hedónico). Antes cada vista
+// derivaba su propia zona: unas con este módulo y otras con canonicalZone
+// —"primer segmento antes de la coma"—, así que la misma colonia podía quedar
+// agrupada distinto según la pantalla. Las filas sin colonia utilizable caen al
+// bucket del municipio en vez de inventarles una zona propia.
+export function grupoDeZona(fila: FilaConZona): GrupoZonaFila {
+  const z = zonaDeFila(fila);
+  if (z.confiable && z.llave) {
+    return { llave: z.llave, etiqueta: etiquetaZona(z), confiable: true };
+  }
+  return { llave: llaveOtras(z.municipio), etiqueta: etiquetaOtras(z.municipio, true), confiable: false };
+}
 
 // Predicado único de filtrado por zona: valor = ZONA_TODAS, una llave canónica
 // o una llave de bucket llaveOtras(municipio).

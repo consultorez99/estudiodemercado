@@ -1,11 +1,14 @@
 import { useState, useMemo, useEffect } from 'react';
 import { Search, ChevronUp, ChevronDown, Pencil, Trash2, Check, X, Eraser, Filter } from 'lucide-react';
-import { loadMarketData, saveMarketData } from '../store';
+import { saveMarketData } from '../store';
 import { formatPrice, formatSqm, formatShortDate } from '../utils/format';
 import type { MarketData, Property } from '../types';
 
-export default function Inventory({ data, onUpdateData }: { data?: MarketData; onUpdateData?: (data: MarketData) => void }) {
-  const [localData, setLocalData] = useState<MarketData | undefined>(data);
+// Recibe el dataset COMPLETO (no el recorte de la barra de filtros): esta vista
+// edita y guarda de vuelta, así que trabajar sobre un subconjunto borraría del
+// estudio real todo lo que el filtro hubiera dejado fuera.
+export default function Inventario({ data, onUpdateData }: { data: MarketData; onUpdateData?: (data: MarketData) => void }) {
+  const [localData, setLocalData] = useState<MarketData>(data);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState('Todos');
   const [filterLocation, setFilterLocation] = useState('Todas');
@@ -18,12 +21,7 @@ export default function Inventory({ data, onUpdateData }: { data?: MarketData; o
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
 
   useEffect(() => {
-    if (!data) {
-      const saved = loadMarketData();
-      if (saved) setLocalData(saved);
-    } else {
-      setLocalData(data);
-    }
+    setLocalData(data);
   }, [data]);
 
   const persist = (updated: MarketData) => {
@@ -174,7 +172,7 @@ export default function Inventory({ data, onUpdateData }: { data?: MarketData; o
       <div className="p-8 pb-4 shrink-0">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
           <div>
-            <h2 className="font-headline font-bold text-3xl text-on-surface">Inventory Control</h2>
+            <h2 className="font-headline font-bold text-3xl text-on-surface">Inventario Control</h2>
             <p className="text-on-surface-variant mt-2">Master property database and metrics</p>
           </div>
           <div className="flex items-center gap-3 flex-wrap">

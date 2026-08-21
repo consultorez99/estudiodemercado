@@ -3,6 +3,7 @@ import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ReferenceLine,
 } from 'recharts';
 import { computeProforma, ProformaInputs } from '../utils/proforma';
+import { formatPrice as fmtMXN, formatCompactPrice as fmtCompact } from '../utils/format';
 
 interface SubjectForProforma {
   area: number;
@@ -22,10 +23,6 @@ const DEFAULTS = {
   landCost: '',
 };
 
-const fmtMXN = (v: number) =>
-  new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 }).format(v);
-const fmtCompact = (v: number) =>
-  new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', notation: 'compact', maximumFractionDigits: 1 }).format(v);
 
 export default function ProformaPanel({ subject }: { subject: SubjectForProforma | null }) {
   const [assumptions, setAssumptions] = useState(DEFAULTS);

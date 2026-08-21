@@ -81,10 +81,21 @@ describe('normalizarZona', () => {
     expect(normalizarZona('Villas de La Cantera 1a Sección, Aguascalientes').colonia).toBe('Villas de La Cantera 1a Sección');
   });
 
-  it('marca no confiable cuando no detecta municipio (default Aguascalientes)', () => {
+  it('sin municipio en el string asume Aguascalientes y la zona SIGUE siendo agrupable', () => {
+    // Regresión: exigir municipio explícito dejaba el ranking del Dashboard en
+    // cero filas, porque el pipeline nunca mete el municipio en `location`.
     const z = normalizarZona('Arroyo El Molino');
     expect(z.municipio).toBe('Aguascalientes');
-    expect(z.confiable).toBe(false);
+    expect(z.municipioExplicito).toBe(false);
+    expect(z.confiable).toBe(true);
+    expect(z.llave).toBe('arroyo el molino|aguascalientes');
+  });
+
+  it('distingue municipio explícito de municipio asumido', () => {
+    expect(normalizarZona('Pocitos, Aguascalientes').municipioExplicito).toBe(true);
+    expect(normalizarZona('Pocitos').municipioExplicito).toBe(false);
+    // La llave es la misma en ambos casos: agrupan juntos.
+    expect(normalizarZona('Pocitos').llave).toBe(normalizarZona('Pocitos, Aguascalientes').llave);
   });
 
   it('marca no confiable una dirección pura sin "Col."', () => {
@@ -97,6 +108,12 @@ describe('normalizarZona', () => {
     expect(z.colonia).toBe('');
     expect(z.municipio).toBe('Jesús María');
     expect(z.confiable).toBe(false);
+  });
+
+  it('una dirección de calle sigue siendo no confiable aunque traiga colonia aparente', () => {
+    // El municipio ya no es requisito, pero "parece calle" sí sigue descartando.
+    expect(normalizarZona('Av. Universidad').confiable).toBe(false);
+    expect(normalizarZona('Blvd. a Zacatecas 1200').confiable).toBe(false);
   });
 
   it('tolera vacío', () => {
@@ -129,7 +146,7 @@ describe('agruparZonas', () => {
       { location: 'Fraccionamiento Rancho Santa Mónica, Aguascalientes' },
       { location: 'Rancho Santa Mónica, Aguascalientes, Aguascalientes' },
       { location: 'Trojes de San Cristóbal, Jesús María' },
-      { location: 'Sin municipio detectable' },
+      { location: 'Av. Convención 1500' }, // dirección: no es zona
       { location: 'Pocitos, Aguascalientes', coloniaConfiable: false },
     ];
     const a = agruparZonas(filas);
@@ -143,6 +160,21 @@ describe('agruparZonas', () => {
     expect(a.otras[0].etiqueta).toBe('Otras zonas de Aguascalientes (ubicación aproximada)');
     expect(a.totalCrudos).toBe(5);
     expect(a.crudosNoConfiables).toBe(2);
+  });
+
+  it('agrupa colonias sin municipio explícito en vez de mandarlas todas a un bucket', () => {
+    // Es la forma REAL en que llegan los datos del scraper y de la semilla.
+    const filas = [
+      { location: 'Arroyo El Molino' },
+      { location: 'Arroyo El Molino' },
+      { location: 'Misión del Campanario' },
+    ];
+    const a = agruparZonas(filas);
+    expect(a.otras).toHaveLength(0);
+    expect(a.zonas.map((z) => [z.colonia, z.n])).toEqual([
+      ['Arroyo El Molino', 2],
+      ['Misión del Campanario', 1],
+    ]);
   });
 });
 

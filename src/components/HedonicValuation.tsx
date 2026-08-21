@@ -1,11 +1,12 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Calculator, Database, RotateCcw, CheckCircle2, AlertCircle, AlertTriangle, MapPin, PackageOpen } from 'lucide-react';
 import {
-  predict, contributions, calibrate, DEMO_MODEL, NUMERIC_FEATURES,
+  predict, contributions, calibrate, featuresDe, rangoEstimado, DEMO_MODEL, NUMERIC_FEATURES,
   type HedonicModel, type NumericFeature, type PropertyFeatures, type TrainingRow,
 } from '../utils/hedonic';
 import type { MarketData, Property } from '../types';
-import { canonicalZone } from '../utils/location';
+import { grupoDeZona } from '../utils/normalizarZona';
+import { formatPrice as fmtMXN } from '../utils/format';
 
 const FEATURE_META: Record<NumericFeature, { label: string; unit: string; placeholder: string }> = {
   area: { label: 'Área construida', unit: 'm²', placeholder: '120' },
@@ -16,7 +17,6 @@ const FEATURE_META: Record<NumericFeature, { label: string; unit: string; placeh
   anio: { label: 'Año (vs base)', unit: '', placeholder: '7' },
 };
 
-const fmtMXN = (v: number) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 }).format(v);
 
 const normalizeHeader = (h: string): string =>
   h.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '_');
@@ -69,12 +69,15 @@ function inventoryToTrainingRows(properties: Property[]): TrainingRow[] {
       precio: p.price,
       area:   p.sqm,
       banos:  p.bathrooms ?? 0,
-      pisos:  2, // se asume vivienda de 2 niveles (tipo de producto de este estudio)
-      edad:   0, // fuera de alcance por ahora — los anuncios casi no declaran año de construcción
+      // pisos y edad NO se inventan: el anuncio casi nunca los declara. Al
+      // quedar constantes, calibrate() los descarta solo (no varían) y el
+      // predictor deja de mostrar campos que no mueven el estimado.
+      pisos:  0,
+      edad:   0,
       lote:   p.lotSqm ?? 0,
       anio:   0,
       dist_centro: 0,
-      colonia: canonicalZone(p.location) || 'Sin ubicación',
+      colonia: grupoDeZona(p).etiqueta || 'Sin ubicación',
     }))
     .filter((r) => r.precio > 0 && r.area > 0);
 }
@@ -92,6 +95,7 @@ export default function HedonicValuation({ data }: { data?: MarketData }) {
   const [dist, setDist] = useState('6');
   const [csv, setCsv] = useState('');
   const [useDistance, setUseDistance] = useState(false);
+  const [useRf, setUseRf] = useState(true);
   const [preview, setPreview] = useState<HedonicModel | null>(null);
   const [calMsg, setCalMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [transactions, setTransactions] = useState<TrainingRow[]>([]);
@@ -159,10 +163,17 @@ export default function HedonicValuation({ data }: { data?: MarketData }) {
 
   const { precio: estimate, coloniaCalibrada } = predict(propFeatures, model);
   const breakdown = contributions(propFeatures, model);
+  const rango = rangoEstimado(estimate, model);
+
+  // Solo las variables que el modelo activo realmente estima. Las demás se
+  // ocultan: moverlas no cambiaba nada y hacían creer que sí (ver hedonic.ts).
+  const featuresActivas = featuresDe(model);
+  const featuresOmitidas = NUMERIC_FEATURES.filter((f) => !featuresActivas.includes(f));
+  const esLog = (model.escala ?? 'nivel') === 'log';
 
   const outOfRange = useMemo(() => {
     if (!model.rangos) return [];
-    return NUMERIC_FEATURES.filter((f) => {
+    return featuresDe(model).filter((f) => {
       const r = model.rangos?.[f];
       const v = propFeatures[f];
       return r && (v < r.min || v > r.max);
@@ -235,13 +246,14 @@ export default function HedonicValuation({ data }: { data?: MarketData }) {
       });
     }
 
-    const result = calibrate(rows, { usaDistancia: useDistance });
+    const result = calibrate(rows, { usaDistancia: useDistance, useRf });
     if ('error' in result) return setCalMsg({ kind: 'err', text: result.error });
     setPreview(result);
     const groupMsg = grouped > 0 ? ` ${grouped} ventas de colonias chicas agrupadas en "Otras".` : '';
+    const rfMsg = useRf ? (result.usa_rf ? ' Corrección Random Forest activa.' : ' Random Forest no se activó (faltan datos para entrenarlo sin sobreajustar).') : '';
     setCalMsg({
       kind: 'ok',
-      text: `Recalibrado con ${rows.length} transacciones · ${Object.keys(result.ajuste_colonia).length} colonias (ref: ${result.colonia_referencia}). R²=${result.calidad.r2.toFixed(3)}, MnAPE=${(result.calidad.mnape * 100).toFixed(1)}%.${groupMsg}`,
+      text: `Recalibrado con ${rows.length} transacciones · ${Object.keys(result.ajuste_colonia).length} colonias (ref: ${result.colonia_referencia}). R²=${result.calidad.r2.toFixed(3)}, MnAPE=${(result.calidad.mnape * 100).toFixed(1)}%.${groupMsg}${rfMsg}`,
     });
   };
 
@@ -263,6 +275,10 @@ export default function HedonicValuation({ data }: { data?: MarketData }) {
   };
 
   const maxAbs = Math.max(...breakdown.map((b) => Math.abs(b.value)), 1);
+  // Las claves del desglose son nombres de variable ('area', 'banos'…); aquí se
+  // traducen a la misma etiqueta que muestran los campos del formulario.
+  const etiquetaComponente = (key: string): string =>
+    key in FEATURE_META ? FEATURE_META[key as NumericFeature].label : key;
   const inputCls = 'w-full bg-surface-container-lowest border border-stone-200 rounded-lg px-3 py-2 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-[#00423c]/50';
   const labelCls = 'block text-xs font-bold text-stone-500 uppercase tracking-wider mb-2';
 
@@ -284,11 +300,14 @@ export default function HedonicValuation({ data }: { data?: MarketData }) {
             <span className="px-2 py-1 rounded-full bg-[#00423c]/10 text-[#00423c] font-bold">R² {model.calidad.r2.toFixed(2)}</span>
             <span className="px-2 py-1 rounded-full bg-[#00423c]/10 text-[#00423c] font-bold">MnAPE {(model.calidad.mnape * 100).toFixed(1)}%</span>
             <span className="px-2 py-1 rounded-full bg-stone-100 text-stone-500">año base {model.anio_base}</span>
+            {model.usa_rf && (
+              <span className="px-2 py-1 rounded-full bg-amber-100 text-amber-700 font-bold">OLS + Random Forest</span>
+            )}
           </div>
         </div>
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-          {NUMERIC_FEATURES.map((f) => (
+          {featuresActivas.map((f) => (
             <div key={f}>
               <label className={labelCls}>
                 {FEATURE_META[f].label} {FEATURE_META[f].unit && <span className="text-stone-400">({FEATURE_META[f].unit})</span>}
@@ -319,10 +338,35 @@ export default function HedonicValuation({ data }: { data?: MarketData }) {
           )}
         </div>
 
+        {featuresOmitidas.length > 0 && (
+          <p className="flex items-start gap-2 text-[11px] text-stone-500 -mt-2 mb-6">
+            <AlertCircle size={13} className="shrink-0 mt-0.5" />
+            <span>
+              No se estima {featuresOmitidas.map((f) => FEATURE_META[f].label.toLowerCase()).join(', ')}: la base de
+              transacciones no trae ese dato (el valor es el mismo en todos los registros, así que no hay nada que
+              medir). Aparecería como un campo que puedes mover sin que el estimado cambie.
+            </span>
+          </p>
+        )}
+
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
           <div className="p-5 rounded-xl bg-[#00423c]/5 border border-[#00423c]/10">
             <p className="text-xs font-bold text-stone-500 uppercase tracking-wider mb-1">Precio estimado</p>
             <p className="text-4xl font-headline font-extrabold text-[#00423c]">{fmtMXN(estimate)}</p>
+            {rango && (
+              <p className="text-sm text-stone-600 mt-1.5">
+                Rango típico:{' '}
+                <strong className="text-on-surface">
+                  {fmtMXN(rango.min)} – {fmtMXN(rango.max)}
+                </strong>
+                <span
+                  className="block text-[11px] text-stone-400 mt-0.5"
+                  title="MnAPE = mediana del error porcentual absoluto sobre el conjunto de prueba"
+                >
+                  La mitad de los estimados del modelo caen dentro de ±{(rango.mnape * 100).toFixed(0)} %
+                </span>
+              </p>
+            )}
             {!coloniaCalibrada && (
               <p className="flex items-center gap-2 text-xs text-amber-700 mt-3">
                 <AlertTriangle size={14} /> Ubicación no calibrada: se usó la zona de referencia. Baja confianza.
@@ -334,19 +378,36 @@ export default function HedonicValuation({ data }: { data?: MarketData }) {
               </p>
             )}
             {model.calibrado_en && (
-              <p className="text-[11px] text-stone-400 mt-2">Calibrado el {new Date(model.calibrado_en).toLocaleDateString('es-MX')} · n={model.calidad.n_observaciones}</p>
+              <p className="text-[11px] text-stone-400 mt-2">
+                Calibrado el {new Date(model.calibrado_en).toLocaleDateString('es-MX')} · validado contra{' '}
+                {model.calidad.n_observaciones} ventas de prueba
+              </p>
             )}
           </div>
 
           <div>
-            <p className="text-xs font-bold text-stone-500 uppercase tracking-wider mb-3">Aporte de cada componente</p>
+            <p className="text-xs font-bold text-stone-500 uppercase tracking-wider mb-1">Aporte de cada componente</p>
+            <p className="text-[11px] text-stone-400 mb-3">
+              {esLog
+                ? 'Cuánto suma o resta este inmueble frente al típico de la base.'
+                : 'Suma de los componentes del modelo lineal.'}
+            </p>
             <div className="space-y-1.5">
               {breakdown.map((b) => (
                 <div key={b.key} className="flex items-center gap-2 text-xs">
-                  <span className="w-32 text-stone-600 capitalize shrink-0 truncate" title={b.key}>{b.key}</span>
+                  <span className="w-40 text-stone-600 shrink-0 truncate" title={etiquetaComponente(b.key)}>
+                    {etiquetaComponente(b.key)}
+                  </span>
                   <div className="flex-1 h-4 bg-stone-50 rounded relative overflow-hidden flex items-center">
                     <div className={`h-full ${b.value >= 0 ? 'bg-[#8cd4c8]' : 'bg-red-300'}`} style={{ width: `${(Math.abs(b.value) / maxAbs) * 100}%` }} />
                   </div>
+                  {/* El % es la lectura natural del modelo log; el monto, la que
+                      cuadra con el estimado. Se muestran los dos. */}
+                  {b.pct !== undefined && (
+                    <span className="w-14 text-right text-stone-400 tabular-nums">
+                      {b.pct >= 0 ? '+' : ''}{(b.pct * 100).toFixed(1)}%
+                    </span>
+                  )}
                   <span className={`w-24 text-right font-semibold ${b.value >= 0 ? 'text-[#00423c]' : 'text-red-600'}`}>{fmtMXN(b.value)}</span>
                 </div>
               ))}
@@ -389,8 +450,9 @@ export default function HedonicValuation({ data }: { data?: MarketData }) {
         <p className="text-xs text-stone-400 mb-2">O pega un CSV manual con ventas cerradas si tienes acceso a esos datos:</p>
         <p className="text-xs text-stone-400 mb-2">
           Columnas: <code className="bg-stone-100 px-1 rounded">area, edad, pisos, banos, lote, anio, colonia, precio</code>.
-          Al importar desde inventario: pisos se asume 2 (vivienda de este estudio), lote usa el m² capturado
-          si existe, y edad/anio quedan en 0 por ahora (los anuncios casi nunca declaran año de construcción).
+          Al importar desde inventario solo viajan los datos que el anuncio trae de verdad: área, baños y lote.
+          Pisos, edad y año quedan vacíos —los portales casi nunca los declaran— y el modelo simplemente no los
+          estima, en vez de rellenarlos con un valor inventado.
         </p>
         <textarea
           className="w-full h-36 p-3 bg-surface rounded-lg border border-stone-200 focus:border-[#00423c] focus:ring-1 focus:ring-[#00423c] outline-none font-mono text-xs resize-none"
@@ -444,6 +506,10 @@ export default function HedonicValuation({ data }: { data?: MarketData }) {
                 <input type="checkbox" checked={useDistance} onChange={(e) => setUseDistance(e.target.checked)} />
                 Incluir distancia al centro (secundaria)
               </label>
+              <label className="flex items-center gap-2 text-xs font-medium text-stone-600 cursor-pointer">
+                <input type="checkbox" checked={useRf} onChange={(e) => setUseRf(e.target.checked)} />
+                Corregir con Random Forest sobre residuos (requiere ≥30 ventas de entrenamiento)
+              </label>
             </div>
           </div>
         )}
@@ -466,15 +532,29 @@ export default function HedonicValuation({ data }: { data?: MarketData }) {
               <span className="px-2 py-1 rounded bg-white border border-stone-200">RMSE {fmtMXN(preview.calidad.rmse)}</span>
               <span className="px-2 py-1 rounded bg-white border border-stone-200">MnAPE {(preview.calidad.mnape * 100).toFixed(1)}%</span>
               <span className="px-2 py-1 rounded bg-white border border-stone-200">n prueba {preview.calidad.n_observaciones}</span>
+              <span className={`px-2 py-1 rounded border ${preview.usa_rf ? 'bg-amber-50 border-amber-200 text-amber-700' : 'bg-white border-stone-200 text-stone-500'}`}>
+                {preview.usa_rf ? `RF activo (${preview.rf?.trees.length} árboles)` : 'RF no activo'}
+              </span>
             </div>
-            <p className="text-[11px] font-bold text-stone-500 uppercase tracking-wider mb-1">Ajuste por colonia (vs {preview.colonia_referencia})</p>
+            <p className="text-[11px] font-bold text-stone-500 uppercase tracking-wider mb-1">
+              {(preview.escala ?? 'nivel') === 'log' ? 'Prima por colonia' : 'Ajuste por colonia'} (vs {preview.colonia_referencia})
+            </p>
             <div className="flex flex-wrap gap-2 mb-3">
-              {Object.entries(preview.ajuste_colonia).map(([c, v]: [string, number]) => (
-                <span key={c} className="px-2 py-1 rounded bg-white border border-stone-200 text-xs">{c}: <b className={v >= 0 ? 'text-[#00423c]' : 'text-red-600'}>{fmtMXN(v)}</b></span>
-              ))}
+              {(Object.entries(preview.ajuste_colonia) as [string, number][])
+                .sort((x, y) => y[1] - x[1])
+                .map(([c, v]: [string, number]) => (
+                  <span key={c} className="px-2 py-1 rounded bg-white border border-stone-200 text-xs">
+                    {c}:{' '}
+                    <b className={v >= 0 ? 'text-[#00423c]' : 'text-red-600'}>
+                      {(preview.escala ?? 'nivel') === 'log'
+                        ? `${v >= 0 ? '+' : ''}${(Math.expm1(v) * 100).toFixed(0)}%`
+                        : fmtMXN(v)}
+                    </b>
+                  </span>
+                ))}
             </div>
             <div className="flex flex-wrap gap-2 text-xs">
-              {(['intercepto', ...NUMERIC_FEATURES] as const).map((k) => (
+              {(['intercepto', ...featuresDe(preview)] as const).map((k) => (
                 <span key={k} className="px-2 py-1 rounded bg-white border border-stone-200 capitalize">{k}: <b>{Math.round(preview.coeficientes_numericos[k]).toLocaleString('es-MX')}</b></span>
               ))}
             </div>
@@ -483,8 +563,9 @@ export default function HedonicValuation({ data }: { data?: MarketData }) {
       </div>
 
       <p className="text-xs text-stone-400 mt-4 max-w-3xl">
-        Modelo lineal con ubicación categórica (colonia). No captura interacciones ni no-linealidades; es la línea base
-        transparente. La evolución natural es Random Forest o red neuronal detrás de un endpoint aparte.
+        Base lineal (OLS) transparente y auditable, con ubicación por colonia. Con al menos 30 ventas de entrenamiento
+        se suma automáticamente una corrección de Random Forest sobre los residuos, que capta interacciones y
+        no-linealidades que el modelo lineal no puede representar (desactivable arriba).
       </p>
     </div>
   );

@@ -2,6 +2,8 @@ import { LayoutDashboard, Building2, TrendingUp, Archive, HelpCircle, LogOut, Sp
 import { useState } from 'react';
 import type { MarketData, Property } from '../types';
 import { estudioAGeoJSON } from '../utils/geo';
+import { zonaDeFila } from '../utils/normalizarZona';
+import { diasEnMercado } from '../utils/mercado';
 
 interface SidebarProps {
   currentView: string;
@@ -11,11 +13,12 @@ interface SidebarProps {
   isOpen?: boolean;
   onClose?: () => void;
   isOutliersExcluded?: boolean;
+  nAtipicos?: number;
   onToggleOutliers?: () => void;
   onClearData?: () => void;
 }
 
-export default function Sidebar({ currentView, onViewChange, data, onPrint, isOpen, onClose, isOutliersExcluded, onToggleOutliers, onClearData }: SidebarProps) {
+export default function Sidebar({ currentView, onViewChange, data, onPrint, isOpen, onClose, isOutliersExcluded, nAtipicos = 0, onToggleOutliers, onClearData }: SidebarProps) {
   const [isGenerating, setIsGenerating] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [avisoGeo, setAvisoGeo] = useState<string | null>(null);
@@ -69,65 +72,86 @@ export default function Sidebar({ currentView, onViewChange, data, onPrint, isOp
     }
   };
 
-  const exportToExcel = () => {
+  // CSV del recorte activo (App pasa el mismo conjunto que ven las gráficas, así
+  // que lo exportado coincide con lo que muestra el informe).
+  // Regla del proyecto (ver README y utils/format.ts):
+  // los datos guardan NÚMEROS y el formato es solo de presentación. Aquí eso es
+  // funcional, no cosmético: el precio/m² se exportaba como "$22,917.00" y
+  // entraba a Excel como TEXTO, así que no se podía promediar, ordenar ni
+  // graficar — justo lo primero que se hace con esa columna.
+  const exportarCsv = () => {
     setIsGenerating(true);
-    
+
     try {
       const properties = data?.properties || [];
-      
-      const headers = ['ID', 'Proyecto', 'Ubicación', 'Precio_Total', 'Area_m2', 'Recamaras', 'Banos', 'Estacionamientos', 'CP', 'Precio_por_m2', 'Amenidades'];
-      
+
+      const headers = [
+        'ID', 'Proyecto', 'Ubicacion', 'Colonia', 'Municipio', 'Zona_confiable',
+        'Operacion', 'Etapa', 'Precio_Total', 'Area_m2', 'Lote_m2', 'Precio_por_m2',
+        'Recamaras', 'Banos', 'Estacionamientos', 'CP',
+        'Dias_en_mercado', 'Dias_es_minimo', 'Fecha_publicacion', 'Primera_vez_visto',
+        'Ultima_vez_visto', 'Fecha_importacion', 'Amenidades', 'URL',
+      ];
+
+      const texto = (v: string | null | undefined) =>
+        v === null || v === undefined ? '' : `"${String(v).replace(/"/g, '""')}"`;
+      // Los numéricos van SIN comillas ni símbolo: así llegan como número.
+      const num = (v: number | null | undefined) =>
+        v === null || v === undefined || !Number.isFinite(v) ? '' : String(v);
+
       const rows = properties.map((p: Property) => {
-        const priceNum = p.price;
-        const sqmNum = p.sqm;
-
-        const pricePerSqm = sqmNum > 0 ? priceNum / sqmNum : 0;
-        const formattedPricePerSqm = new Intl.NumberFormat('es-MX', {
-          style: 'currency',
-          currency: 'MXN',
-          maximumFractionDigits: 2
-        }).format(pricePerSqm);
-        
-        const amenitiesStr = Array.isArray(p.amenities) 
-          ? p.amenities.map((a: string) => a.replace(/_/g, ' ')).join(', ') 
-          : '';
-
-        const escapeCSV = (str: string | number) => `"${String(str).replace(/"/g, '""')}"`;
+        const z = zonaDeFila(p);
+        const pricePerSqm = p.sqm > 0 ? Math.round(p.price / p.sqm) : null;
+        const dias = diasEnMercado(p);
 
         return [
-          escapeCSV(p.id || ''),
-          escapeCSV(p.project || ''),
-          escapeCSV(p.location || ''),
-          escapeCSV(priceNum),
-          escapeCSV(sqmNum),
-          escapeCSV(p.bedrooms ?? ''),
-          escapeCSV(p.bathrooms ?? ''),
-          escapeCSV(p.parking ?? ''),
-          escapeCSV(p.postalCode ?? ''),
-          escapeCSV(formattedPricePerSqm),
-          escapeCSV(amenitiesStr)
+          num(p.id),
+          texto(p.project),
+          texto(p.location),
+          texto(z.colonia),
+          texto(z.municipio),
+          z.confiable ? 'si' : 'no',
+          texto(p.operation),
+          texto(p.status),
+          num(p.price),
+          num(p.sqm),
+          num(p.lotSqm),
+          num(pricePerSqm),
+          num(p.bedrooms),
+          num(p.bathrooms),
+          num(p.parking),
+          texto(p.postalCode),
+          num(dias?.dias ?? null),
+          dias ? (dias.esMinimo ? 'si' : 'no') : '',
+          texto(p.fechaPublicacion),
+          texto(p.primeraVezVisto),
+          texto(p.ultimaVezVisto),
+          texto(p.importedAt),
+          texto(Array.isArray(p.amenities) ? p.amenities.map((a: string) => a.replace(/_/g, ' ')).join(', ') : ''),
+          texto(p.url),
         ].join(',');
       });
 
+      // BOM para que Excel abra el UTF-8 con acentos correctos.
       const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\n');
-
-      descargar(csvContent, 'Estudio_Mercado_Ags_Norte.csv', 'text/csv;charset=utf-8;');
+      const fecha = new Date().toISOString().slice(0, 10);
+      descargar(csvContent, `Estudio_Mercado_Ags_${fecha}.csv`, 'text/csv;charset=utf-8;');
     } catch (error) {
-      console.error("Error exporting to Excel:", error);
+      console.error('Error exportando el CSV:', error);
     } finally {
       setIsGenerating(false);
     }
   };
 
   const navItems = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'inventory', label: 'Inventory', icon: Building2 },
-    { id: 'yield', label: 'Yield Analysis', icon: TrendingUp },
-    { id: 'caprate', label: 'Renta & Cap Rate', icon: Percent },
-    { id: 'hedonic', label: 'Valuación Hedónica', icon: Calculator },
-    { id: 'trends', label: 'Market Trends', icon: LineChart },
-    { id: 'archive', label: 'Archive', icon: Archive },
-    { id: 'import', label: 'AI Importer', icon: Sparkles },
+    { id: 'dashboard', label: 'Panel', icon: LayoutDashboard },
+    { id: 'inventory', label: 'Inventario', icon: Building2 },
+    { id: 'yield', label: 'Rendimiento', icon: TrendingUp },
+    { id: 'caprate', label: 'Renta y cap rate', icon: Percent },
+    { id: 'hedonic', label: 'Valuación hedónica', icon: Calculator },
+    { id: 'trends', label: 'Tendencias', icon: LineChart },
+    { id: 'archive', label: 'Archivo', icon: Archive },
+    { id: 'import', label: 'Importar', icon: Sparkles },
   ];
 
   return (
@@ -135,7 +159,7 @@ export default function Sidebar({ currentView, onViewChange, data, onPrint, isOp
       <div className="px-6 mb-10 flex justify-between items-start">
         <div>
           <h1 className="font-headline font-extrabold text-[#745853] text-xl tracking-tight">Archivist AI</h1>
-          <p className="text-[10px] uppercase tracking-[0.2em] text-stone-400 font-bold mt-1">Market Intel v1.0</p>
+          <p className="text-[10px] uppercase tracking-[0.2em] text-stone-400 font-bold mt-1">Inteligencia de mercado v1.0</p>
         </div>
         <button 
           onClick={onClose}
@@ -166,10 +190,20 @@ export default function Sidebar({ currentView, onViewChange, data, onPrint, isOp
       </nav>
       
       <div className="px-6 mt-4 mb-4">
-        <label className="flex items-center justify-between cursor-pointer group bg-white p-3 rounded-xl border border-stone-200 shadow-sm hover:border-stone-300 transition-colors">
+        <label
+          className="flex items-center justify-between cursor-pointer group bg-white p-3 rounded-xl border border-stone-200 shadow-sm hover:border-stone-300 transition-colors"
+          title={
+            nAtipicos > 0
+              ? `${nAtipicos} anuncios fuera de la banda de vivienda ($8k-$60k/m²) o muy dispersos en su tramo de superficie. La barra de filtros los lista uno por uno.`
+              : 'No se detectaron anuncios atípicos en el inventario.'
+          }
+        >
           <div className="flex items-center gap-2">
-            <Sparkles size={16} className={isOutliersExcluded ? "text-[#f59e0b]" : "text-stone-400"} />
-            <span className="text-xs font-bold text-stone-600">Trim Outliers</span>
+            <Sparkles size={16} className={isOutliersExcluded ? 'text-[#f59e0b]' : 'text-stone-400'} />
+            <span className="text-xs font-bold text-stone-600">
+              Excluir atípicos
+              {nAtipicos > 0 && <span className="ml-1 text-stone-400 font-medium">({nAtipicos})</span>}
+            </span>
           </div>
           <div className="relative">
             <input 
@@ -186,17 +220,19 @@ export default function Sidebar({ currentView, onViewChange, data, onPrint, isOp
 
       <div className="px-6 mt-auto space-y-3">
         <button
-          onClick={exportToExcel}
+          onClick={exportarCsv}
           disabled={isGenerating}
           className="w-full bg-[#00423c] text-white py-3 rounded-xl font-bold text-sm hover:opacity-90 transition-opacity disabled:opacity-50 flex items-center justify-center gap-2"
+          title="Exporta el recorte activo de la barra de filtros, con los valores como número para poder calcular en la hoja"
         >
-          {isGenerating ? 'Generating...' : 'Generate Report (Excel)'}
+          <FileText size={16} />
+          {isGenerating ? 'Generando…' : 'Descargar CSV'}
         </button>
         <button
           onClick={exportarGeoJSON}
           disabled={isGenerating}
           className="w-full bg-white border-2 border-[#00423c] text-[#00423c] py-2.5 rounded-xl font-bold text-sm hover:bg-stone-50 transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
-          title="Capa para SIG: un punto por colonia (centroide DENUE/INEGI), con las métricas de la zona"
+          title="Capa para SIG del recorte activo: un punto por colonia (centroide DENUE/INEGI), con las métricas de la zona"
         >
           <Globe2 size={16} />
           Exportar GeoJSON (zonas)
@@ -207,14 +243,14 @@ export default function Sidebar({ currentView, onViewChange, data, onPrint, isOp
           className="w-full bg-white border-2 border-[#00423c] text-[#00423c] py-2.5 rounded-xl font-bold text-sm hover:bg-stone-50 transition-colors flex items-center justify-center gap-2"
         >
           <Printer size={16} />
-          Print / Save as PDF
+          Imprimir o guardar en PDF
         </button>
         <button
           onClick={() => setShowClearConfirm(true)}
           className="w-full bg-red-50 text-red-600 py-2.5 rounded-xl font-bold text-sm hover:bg-red-100 transition-colors flex items-center justify-center gap-2 mt-4"
         >
           <Trash2 size={16} />
-          Start New Study
+          Empezar un estudio nuevo
         </button>
       </div>
 
@@ -223,7 +259,7 @@ export default function Sidebar({ currentView, onViewChange, data, onPrint, isOp
           <div className="bg-white rounded-2xl p-6 max-w-sm w-full shadow-xl">
             <div className="flex items-center gap-3 text-red-600 mb-4">
               <AlertTriangle size={24} />
-              <h3 className="font-bold text-lg">Clear Active Data?</h3>
+              <h3 className="font-bold text-lg">¿Limpiar la mesa de trabajo?</h3>
             </div>
             <p className="text-stone-600 text-sm mb-6">
               ¿Estás seguro de limpiar la mesa de trabajo? Asegúrate de haber guardado tu estudio en el Archive primero.

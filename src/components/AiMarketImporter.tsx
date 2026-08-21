@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Sparkles, AlertCircle, CheckCircle2, Loader2, DownloadCloud, RefreshCw, KeyRound } from 'lucide-react';
+import { Sparkles, AlertCircle, AlertTriangle, CheckCircle2, Database, Loader2, DownloadCloud, RefreshCw, KeyRound } from 'lucide-react';
 import { loadMarketData, saveMarketData, MARKET_KEY, RENTAL_KEY, migrateProperty } from '../store';
 import { apiFetch, API_TOKEN_KEY } from '../api';
 import type { MarketData, Property } from '../types';
@@ -15,6 +15,17 @@ export default function AiMarketImporter({ onUpdateData }: { onUpdateData: (newD
   const [progress, setProgress] = useState(0);
   const [processedChunks, setProcessedChunks] = useState(0);
   const [totalChunks, setTotalChunks] = useState(0);
+  // Los lotes que fallan se guardan para poder reintentarlos: antes solo se
+  // registraban en consola y el usuario recibía un "listo" que ocultaba la
+  // muestra perdida.
+  const [failedChunks, setFailedChunks] = useState<string[]>([]);
+  const [warning, setWarning] = useState('');
+  // Inventario del scraper (Supabase). `null` = todavía no se sabe si está
+  // configurado; false = no lo está y la sección se oculta en vez de ofrecer un
+  // botón que siempre fallaría.
+  const [inventario, setInventario] = useState<{ nVenta: number; nRenta: number; ultima: string | null } | null>(null);
+  const [inventarioDisponible, setInventarioDisponible] = useState<boolean | null>(null);
+  const [cargandoInventario, setCargandoInventario] = useState(false);
 
   // Map a canonical raw listing (server shape: numeric price, `area`) to the
   // app's Property schema. Numbers stay numbers; the UI formats on render.
@@ -85,19 +96,145 @@ export default function AiMarketImporter({ onUpdateData }: { onUpdateData: (newD
     }
   }, []);
 
+  // Consulta el inventario del scraper. Se llama al montar (para saber si la
+  // sección aplica) y al pulsar "Cargar": la misma petición sirve para ambas,
+  // así que el conteo que ve el usuario es el que realmente se va a importar.
+  const consultarInventario = useCallback(async () => {
+    const res = await apiFetch('/api/inventario');
+    if (res.status === 503) {
+      setInventarioDisponible(false);
+      return null;
+    }
+    if (!res.ok) throw new Error('No se pudo leer el inventario del servidor.');
+    const body = await res.json();
+    setInventarioDisponible(true);
+    setInventario({
+      nVenta: body?.meta?.n_venta ?? 0,
+      nRenta: body?.meta?.n_renta ?? 0,
+      ultima: body?.meta?.ultima_captura ?? null,
+    });
+    return body as { venta: any[]; renta: any[]; meta: { truncado: boolean } };
+  }, []);
+
   useEffect(() => {
     refreshInbox();
-  }, [refreshInbox]);
+    consultarInventario().catch(() => setInventarioDisponible(false));
+  }, [refreshInbox, consultarInventario]);
+
+  const handleCargarInventario = async () => {
+    setError('');
+    setSuccess('');
+    setWarning('');
+    setCargandoInventario(true);
+    try {
+      const body = await consultarInventario();
+      if (!body) throw new Error('El inventario de Supabase no está configurado en el servidor.');
+      const filas = [...(body.venta ?? []), ...(body.renta ?? [])];
+      if (filas.length === 0) {
+        setSuccess('El inventario del scraper está vacío: no hay anuncios activos en Supabase.');
+        return;
+      }
+      const { addedVenta, addedRenta, dupes } = persistRawData(filas);
+      setSuccess(
+        `Inventario del scraper cargado: ${addedVenta} de venta` +
+          `${addedRenta > 0 ? `, ${addedRenta} de renta` : ''}. ${dupes} ya estaban en la mesa de trabajo.`,
+      );
+      if (body.meta?.truncado) {
+        setWarning('El inventario superó el tope de lectura y llegó incompleto. Avisa para subir el límite.');
+      }
+    } catch (err: any) {
+      setError(err?.message || 'No se pudo cargar el inventario del scraper.');
+    } finally {
+      setCargandoInventario(false);
+    }
+  };
+
+  // Procesa una lista de lotes y devuelve las filas obtenidas junto con los
+  // lotes que fallaron, para poder reportarlos y reintentarlos.
+  const procesarLotes = async (chunks: string[]): Promise<{ rows: any[]; fallidos: string[]; ultimoError: string }> => {
+    const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    const rows: any[] = [];
+    const fallidos: string[] = [];
+    let ultimoError = '';
+
+    setTotalChunks(chunks.length);
+    setProcessedChunks(0);
+    setProgress(0);
+
+    for (let i = 0; i < chunks.length; i++) {
+      // Pausa de 1s entre lotes para no exceder el límite de 15 RPM de la cuota gratuita.
+      if (i > 0) await sleep(1000);
+
+      try {
+        const response = await apiFetch('/api/analyze', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: chunks[i] }),
+        });
+
+        if (!response.ok) {
+          const errorBody = await response.json().catch(() => ({}));
+          throw new Error(errorBody.error || `El servidor respondió ${response.status}`);
+        }
+
+        const { properties: chunkData } = await response.json();
+        if (Array.isArray(chunkData)) rows.push(...chunkData);
+      } catch (chunkErr: any) {
+        console.error(`Error procesando el lote ${i + 1}:`, chunkErr);
+        fallidos.push(chunks[i]);
+        ultimoError = chunkErr?.message || 'Error desconocido';
+      }
+
+      setProcessedChunks(i + 1);
+      setProgress(Math.round(((i + 1) / chunks.length) * 100));
+    }
+
+    return { rows, fallidos, ultimoError };
+  };
+
+  const guardarResultado = (
+    rows: any[],
+    fallidos: string[],
+    total: number,
+    ultimoError: string,
+  ) => {
+    setFailedChunks(fallidos);
+
+    if (rows.length === 0) {
+      setError(
+        fallidos.length === total
+          ? `Ningún lote se pudo procesar (${total} de ${total} fallaron). Último error: ${ultimoError}`
+          : 'No se pudo extraer ninguna propiedad válida de los datos proporcionados.',
+      );
+      return;
+    }
+
+    const { addedVenta, addedRenta, dupes } = persistRawData(rows);
+    const plural = (n: number, singular: string, plural_: string) => `${n} ${n === 1 ? singular : plural_}`;
+    const rentaMsg = addedRenta > 0 ? ` ${addedRenta} de renta.` : '';
+    setSuccess(
+      `${plural(addedVenta, 'anuncio', 'anuncios')} de venta ${addedVenta === 1 ? 'guardado' : 'guardados'}.` +
+        `${rentaMsg} ${plural(dupes, 'duplicado descartado', 'duplicados descartados')}.`,
+    );
+
+    // El aviso es lo que faltaba: sin esto el usuario leía "listo" aunque se
+    // hubiera perdido un tercio de la muestra.
+    if (fallidos.length > 0) {
+      setWarning(
+        `${fallidos.length} de ${total} lotes ${fallidos.length === 1 ? 'falló' : 'fallaron'} y no se guardaron. ` +
+          `Los anuncios que contenían quedaron fuera del estudio. Último error: ${ultimoError}`,
+      );
+    }
+  };
 
   const handleAnalyze = async () => {
     if (!inputText.trim()) return;
 
     setError('');
     setSuccess('');
+    setWarning('');
+    setFailedChunks([]);
     setIsProcessing(true);
-    setProgress(0);
-    setProcessedChunks(0);
-    setTotalChunks(0);
 
     try {
       const lines = inputText.split('\n');
@@ -108,54 +245,37 @@ export default function AiMarketImporter({ onUpdateData }: { onUpdateData: (newD
         if (chunkText) chunks.push(chunkText);
       }
 
-      setTotalChunks(chunks.length);
-      let allRawData: any[] = [];
-      const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-      for (let i = 0; i < chunks.length; i++) {
-        const chunk = chunks[i];
-        // Pausa de 1s entre lotes para no exceder el límite de 15 RPM de la cuota gratuita.
-        if (i > 0) await sleep(1000);
-
-        try {
-          const response = await apiFetch('/api/analyze', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text: chunk }),
-          });
-
-          if (!response.ok) {
-            const errorBody = await response.json().catch(() => ({}));
-            console.error(`Error en chunk ${i}:`, errorBody);
-            throw new Error(errorBody.error || 'Error en la respuesta del servidor');
-          }
-
-          const { properties: chunkData } = await response.json();
-          if (Array.isArray(chunkData)) allRawData = [...allRawData, ...chunkData];
-        } catch (chunkErr) {
-          console.error(`Error procesando chunk ${i}:`, chunkErr);
-        }
-
-        setProcessedChunks((prev) => prev + 1);
-        setProgress(Math.round(((i + 1) / chunks.length) * 100));
-      }
-
-      if (allRawData.length === 0) {
-        throw new Error('No se pudo extraer ninguna propiedad válida de los datos proporcionados.');
-      }
-
-      const { addedVenta, addedRenta, dupes } = persistRawData(allRawData);
-      const rentaMsg = addedRenta > 0 ? ` ${addedRenta} de renta.` : '';
-      setSuccess(`Data procesada: ${addedVenta} de venta guardadas.${rentaMsg} ${dupes} duplicados descartados.`);
-      setInputText('');
-      setProgress(0);
-      setProcessedChunks(0);
-      setTotalChunks(0);
+      const { rows, fallidos, ultimoError } = await procesarLotes(chunks);
+      guardarResultado(rows, fallidos, chunks.length, ultimoError);
+      if (rows.length > 0 && fallidos.length === 0) setInputText('');
     } catch (err: any) {
       console.error('Error procesando datos:', err);
       setError(err?.message || 'Error al procesar los datos con la IA.');
     } finally {
       setIsProcessing(false);
+      setProgress(0);
+      setProcessedChunks(0);
+      setTotalChunks(0);
+    }
+  };
+
+  const handleRetryFailed = async () => {
+    if (failedChunks.length === 0) return;
+    const pendientes = failedChunks;
+    setError('');
+    setSuccess('');
+    setWarning('');
+    setIsProcessing(true);
+    try {
+      const { rows, fallidos, ultimoError } = await procesarLotes(pendientes);
+      guardarResultado(rows, fallidos, pendientes.length, ultimoError);
+    } catch (err: any) {
+      setError(err?.message || 'Error al reintentar los lotes.');
+    } finally {
+      setIsProcessing(false);
+      setProgress(0);
+      setProcessedChunks(0);
+      setTotalChunks(0);
     }
   };
 
@@ -191,12 +311,43 @@ export default function AiMarketImporter({ onUpdateData }: { onUpdateData: (newD
   return (
     <div className="px-8 py-10 space-y-8 flex-1">
       <div>
-        <h1 className="text-4xl font-headline font-extrabold text-on-surface tracking-tight">AI Market Importer</h1>
+        <h1 className="text-4xl font-headline font-extrabold text-on-surface tracking-tight">Importar anuncios</h1>
         <p className="text-on-surface-variant mt-2 max-w-2xl">
           Pega el texto crudo de los anuncios o importa las capturas hechas con la extensión del navegador. La IA
           extrae y estructura los datos automáticamente.
         </p>
       </div>
+
+      {/* Inventario del scraper (Supabase). Solo se muestra si está configurado:
+          es la vía desatendida y debe ir antes que la captura manual. */}
+      {inventarioDisponible && (
+        <div className="bg-surface-container-lowest p-6 rounded-xl flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-full bg-primary/10 text-primary flex items-center justify-center shrink-0">
+              <Database size={20} />
+            </div>
+            <div>
+              <p className="text-sm font-bold text-on-surface">Inventario del scraper</p>
+              <p className="text-xs text-on-surface-variant">
+                {inventario
+                  ? `${inventario.nVenta} de venta · ${inventario.nRenta} de renta activos` +
+                    (inventario.ultima
+                      ? ` · verificados el ${new Date(inventario.ultima).toLocaleDateString('es-MX')}`
+                      : '')
+                  : 'Consultando…'}
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={handleCargarInventario}
+            disabled={cargandoInventario}
+            className="flex items-center gap-2 bg-primary text-on-primary px-5 py-2.5 rounded-full font-bold hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {cargandoInventario ? <Loader2 size={18} className="animate-spin" /> : <Database size={18} />}
+            Cargar inventario
+          </button>
+        </div>
+      )}
 
       {/* Browser capture inbox */}
       <div className="bg-surface-container-lowest p-6 rounded-xl flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -256,6 +407,23 @@ export default function AiMarketImporter({ onUpdateData }: { onUpdateData: (newD
           <div className="flex items-center gap-2 text-primary bg-primary/10 p-4 rounded-lg">
             <CheckCircle2 size={20} />
             <span className="text-sm font-medium">{success}</span>
+          </div>
+        )}
+
+        {warning && (
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 text-amber-800 bg-amber-50 border border-amber-200 p-4 rounded-lg">
+            <AlertTriangle size={20} className="shrink-0" />
+            <span className="text-sm font-medium flex-1">{warning}</span>
+            {failedChunks.length > 0 && (
+              <button
+                onClick={handleRetryFailed}
+                disabled={isProcessing}
+                className="flex items-center gap-2 bg-amber-600 text-white px-4 py-2 rounded-full font-bold text-sm hover:bg-amber-700 transition-colors disabled:opacity-50 shrink-0"
+              >
+                <RefreshCw size={16} />
+                Reintentar {failedChunks.length} {failedChunks.length === 1 ? 'lote' : 'lotes'}
+              </button>
+            )}
           </div>
         )}
 

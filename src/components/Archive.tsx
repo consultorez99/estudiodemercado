@@ -81,7 +81,7 @@ export default function Archive({ data, onRestore }: { data: MarketData, onResto
       }
       await refresh();
       setNewStudyName('');
-      showNotification('Market data saved successfully.');
+      showNotification('Estudio guardado.');
     } catch (err: any) {
       setError(err?.message || 'No se pudo guardar el estudio.');
     } finally {
@@ -101,7 +101,7 @@ export default function Archive({ data, onRestore }: { data: MarketData, onResto
       const res = await apiFetch(`/api/studies/${id}`, { method: 'DELETE' });
       if (!res.ok) throw new Error('No se pudo borrar el estudio.');
       await refresh();
-      showNotification('Study deleted from archive.');
+      showNotification('Estudio eliminado del archivo.');
     } catch (err: any) {
       setError(err?.message || 'No se pudo borrar el estudio.');
     }
@@ -140,7 +140,7 @@ export default function Archive({ data, onRestore }: { data: MarketData, onResto
           <div className="mb-6">
             <h2 className="font-headline font-bold text-3xl text-on-surface flex items-center gap-3">
               <ArchiveIcon className="text-primary" size={28} />
-              Market Archive
+              Archivo de estudios
               {backend === 'firestore' && (
                 <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-primary bg-primary/10 px-2.5 py-1 rounded-full">
                   <Cloud size={13} /> Firestore
@@ -181,7 +181,7 @@ export default function Archive({ data, onRestore }: { data: MarketData, onResto
               className="w-full sm:w-auto px-6 py-2.5 bg-primary text-white rounded-xl text-sm font-bold flex items-center justify-center gap-2 hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
             >
               {isSaving ? <Loader2 size={18} className="animate-spin" /> : <Save size={18} />}
-              Save Current Market Data
+              Guardar el estudio actual
             </button>
           </div>
         </div>

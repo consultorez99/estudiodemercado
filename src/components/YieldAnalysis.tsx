@@ -5,9 +5,13 @@ import {
 } from 'recharts';
 import ProformaPanel from './ProformaPanel';
 import MarketLiquidity from './MarketLiquidity';
-import { loadMarketData } from '../store';
+import AjustesPrecio from './AjustesPrecio';
 import type { MarketData, Property } from '../types';
-import { canonicalZone } from '../utils/location';
+import { grupoDeZona } from '../utils/normalizarZona';
+import { formatPrice as formatCurrency, formatCompactPrice as formatCompactCurrency } from '../utils/format';
+import { preciosPorM2 } from '../utils/stats';
+import { cortesSugeridos, segmentar, type Corte } from '../utils/segmentos';
+import SegmentacionEditable from './SegmentacionEditable';
 
 interface SubjectProperty {
   name: string;
@@ -21,22 +25,16 @@ interface SubjectProperty {
   numberOfUnits?: number;
 }
 
-export default function YieldAnalysis({ data }: { data?: MarketData }) {
-  const [localData, setLocalData] = useState<MarketData | undefined>(data);
+// `data` llega ya recortado por la barra de filtros de App. Antes esta vista
+// tenía un fallback que releía localStorage cuando faltaba la prop: con los
+// filtros compartidos eso sería un atajo para saltárselos, así que la prop es
+// obligatoria y no hay segunda fuente de datos.
+export default function YieldAnalysis({ data }: { data: MarketData }) {
   const [subjectInput, setSubjectInput] = useState({ 
     name: '', area: '', totalPrice: '', location: '', lat: '', lng: '',
     constructionCostPerSqm: '', targetMargin: '', numberOfUnits: ''
   });
   const [subjectProperty, setSubjectProperty] = useState<SubjectProperty | null>(null);
-
-  useEffect(() => {
-    if (!data) {
-      const saved = loadMarketData();
-      if (saved) setLocalData(saved);
-    } else {
-      setLocalData(data);
-    }
-  }, [data]);
 
   useEffect(() => {
     const savedSubject = localStorage.getItem('subject_property');
@@ -61,7 +59,55 @@ export default function YieldAnalysis({ data }: { data?: MarketData }) {
     }
   }, []);
 
-  const properties: Property[] = localData?.properties || [];
+  const properties: Property[] = data.properties;
+
+  // Cortes de segmentación. Editables y persistidos: el corte que interesa
+  // depende del producto que se esté evaluando, y clavarlo en el código lo
+  // condena a envejecer (ver utils/segmentos.ts). El default sale del propio
+  // dataset la primera vez que hay datos.
+  const [cortes, setCortes] = useState<{ precio: Corte | null; m2: Corte | null }>(() => {
+    try {
+      const guardado = localStorage.getItem('segmentos_cortes');
+      if (guardado) return JSON.parse(guardado);
+    } catch {
+      /* ignora */
+    }
+    return { precio: null, m2: null };
+  });
+
+  const preciosTotales = useMemo(() => properties.map((p) => p.price), [properties]);
+  const preciosM2 = useMemo(
+    () => preciosPorM2(properties, (p) => p.price, (p) => p.sqm),
+    [properties],
+  );
+
+  // Sugerencias del dataset actual: solo se adoptan si el usuario no ha fijado
+  // las suyas, para no pisarle la elección cada vez que cambia el filtro.
+  const sugeridoPrecio = useMemo(() => cortesSugeridos(preciosTotales), [preciosTotales]);
+  const sugeridoM2 = useMemo(() => cortesSugeridos(preciosM2), [preciosM2]);
+
+  const cortePrecio = cortes.precio ?? sugeridoPrecio;
+  const corteM2 = cortes.m2 ?? sugeridoM2;
+
+  const fijarCorte = (cual: 'precio' | 'm2', corte: Corte) => {
+    const next = { ...cortes, [cual]: corte };
+    setCortes(next);
+    localStorage.setItem('segmentos_cortes', JSON.stringify(next));
+  };
+
+  const restaurarCortes = () => {
+    setCortes({ precio: null, m2: null });
+    localStorage.removeItem('segmentos_cortes');
+  };
+
+  const segPrecio = useMemo(
+    () => (cortePrecio ? segmentar(preciosTotales, cortePrecio, ['Entrada', 'Medio', 'Premium'], formatCompactCurrency) : []),
+    [preciosTotales, cortePrecio],
+  );
+  const segM2 = useMemo(
+    () => (corteM2 ? segmentar(preciosM2, corteM2, ['Económico', 'Estándar', 'Alto'], formatCurrency) : []),
+    [preciosM2, corteM2],
+  );
 
   const barData = useMemo(() => {
     const locationStats: Record<string, { totalPricePerSqm: number; count: number }> = {};
@@ -69,12 +115,12 @@ export default function YieldAnalysis({ data }: { data?: MarketData }) {
     properties.forEach((p) => {
       if (p.sqm > 0) {
         const pricePerSqm = p.price / p.sqm;
-        const cleanLoc = canonicalZone(p.location);
-        if (!locationStats[cleanLoc]) {
-          locationStats[cleanLoc] = { totalPricePerSqm: 0, count: 0 };
+        const zona = grupoDeZona(p).etiqueta;
+        if (!locationStats[zona]) {
+          locationStats[zona] = { totalPricePerSqm: 0, count: 0 };
         }
-        locationStats[cleanLoc].totalPricePerSqm += pricePerSqm;
-        locationStats[cleanLoc].count += 1;
+        locationStats[zona].totalPricePerSqm += pricePerSqm;
+        locationStats[zona].count += 1;
       }
     });
 
@@ -130,14 +176,6 @@ export default function YieldAnalysis({ data }: { data?: MarketData }) {
     let minArea = Infinity;
     let maxArea = -Infinity;
 
-    let entryLevelCount = 0;
-    let midMarketCount = 0;
-    let premiumCount = 0;
-
-    let valueSqmCount = 0;
-    let standardSqmCount = 0;
-    let luxurySqmCount = 0;
-
     const amenityCounts: Record<string, number> = {};
 
     let premiumWithPriceSqmSum = 0;
@@ -157,10 +195,6 @@ export default function YieldAnalysis({ data }: { data?: MarketData }) {
       const sqm = p.sqm;
 
       totalPrice += price;
-
-      if (price < 3500000) entryLevelCount++;
-      else if (price <= 5500000) midMarketCount++;
-      else premiumCount++;
 
       let hasPremiumAmenity = false;
 
@@ -188,10 +222,6 @@ export default function YieldAnalysis({ data }: { data?: MarketData }) {
 
         const pricePerSqm = price / sqm;
         totalPricePerSqm += pricePerSqm;
-
-        if (pricePerSqm < 25000) valueSqmCount++;
-        else if (pricePerSqm <= 35000) standardSqmCount++;
-        else luxurySqmCount++;
 
         if (hasPremiumAmenity) {
           premiumWithPriceSqmSum += pricePerSqm;
@@ -264,12 +294,6 @@ export default function YieldAnalysis({ data }: { data?: MarketData }) {
       avgArea,
       minArea,
       maxArea,
-      entryLevelCount,
-      midMarketCount,
-      premiumCount,
-      valueSqmCount,
-      standardSqmCount,
-      luxurySqmCount,
       topAmenities,
       avgPremiumWith,
       avgPremiumWithout,
@@ -280,23 +304,6 @@ export default function YieldAnalysis({ data }: { data?: MarketData }) {
       bedroomTypology
     };
   }, [properties]);
-
-  const formatCurrency = (value: number) => {
-    return new Intl.NumberFormat('es-MX', {
-      style: 'currency',
-      currency: 'MXN',
-      maximumFractionDigits: 0
-    }).format(value);
-  };
-
-  const formatCompactCurrency = (value: number) => {
-    return new Intl.NumberFormat('es-MX', {
-      style: 'currency',
-      currency: 'MXN',
-      notation: "compact",
-      maximumFractionDigits: 1
-    }).format(value);
-  };
 
   const CustomScatterTooltip = ({ active, payload }: any) => {
     if (active && payload && payload.length) {
@@ -324,8 +331,8 @@ export default function YieldAnalysis({ data }: { data?: MarketData }) {
   return (
     <div className="flex-1 p-8 bg-surface overflow-y-auto">
       <div className="mb-8">
-        <h2 className="font-headline font-bold text-3xl text-on-surface">Market Yield & Pricing Analysis</h2>
-        <p className="text-on-surface-variant mt-2">Financial intelligence and market trends</p>
+        <h2 className="font-headline font-bold text-3xl text-on-surface">Rendimiento y precios de mercado</h2>
+        <p className="text-on-surface-variant mt-2">Segmentación del inventario, impacto de amenidades y viabilidad del proyecto objetivo</p>
       </div>
 
       {/* Simulator Panel */}
@@ -543,83 +550,63 @@ export default function YieldAnalysis({ data }: { data?: MarketData }) {
       {/* Market liquidity — days on market */}
       <MarketLiquidity properties={properties} />
 
+      {/* Ajustes de precio: la otra mitad de la liquidez — cuánto hay que ceder */}
+      <AjustesPrecio properties={properties} />
+
       {/* Row 1: Macro Metrics & Areas */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-6 print:break-inside-avoid">
         <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-100">
-          <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Total Properties</p>
+          <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Anuncios en el recorte</p>
           <p className="text-3xl font-headline font-extrabold text-[#00423c]">{macroMetrics.totalProperties}</p>
         </div>
         <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-100">
-          <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Avg Ticket</p>
+          <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Ticket promedio</p>
           <p className="text-3xl font-headline font-extrabold text-[#00423c]">
             {formatCurrency(macroMetrics.avgTicket)}
           </p>
         </div>
         <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-100">
-          <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Avg Price per m²</p>
+          <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Precio por m² promedio</p>
           <p className="text-3xl font-headline font-extrabold text-[#00423c]">
             {formatCurrency(macroMetrics.avgPricePerSqm)}
           </p>
         </div>
         <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-100">
-          <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Average Area</p>
+          <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Área promedio</p>
           <p className="text-3xl font-headline font-extrabold text-[#00423c]">
             {Math.round(macroMetrics.avgArea)} m²
           </p>
           <p className="text-xs text-stone-400 mt-1 font-medium">
-            Min: {Math.round(macroMetrics.minArea)} m² - Max: {Math.round(macroMetrics.maxArea)} m²
+            De {Math.round(macroMetrics.minArea)} a {Math.round(macroMetrics.maxArea)} m²
           </p>
         </div>
       </div>
 
-      {/* Row 2: Total Ticket Segmentation */}
-      <div className="mb-6 print:break-inside-avoid">
-        <h3 className="font-headline font-bold text-lg text-on-surface mb-4">Total Ticket Segmentation</h3>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-100">
-            <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Entry Level</p>
-            <p className="text-xs text-stone-400 mb-2">&lt; $3.5M MXN</p>
-            <p className="text-4xl font-headline font-extrabold text-[#00423c]">{macroMetrics.entryLevelCount}</p>
-          </div>
-          <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-100">
-            <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Mid Market</p>
-            <p className="text-xs text-stone-400 mb-2">$3.5M - $5.5M MXN</p>
-            <p className="text-4xl font-headline font-extrabold text-[#00423c]">{macroMetrics.midMarketCount}</p>
-          </div>
-          <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-100">
-            <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Premium</p>
-            <p className="text-xs text-stone-400 mb-2">&gt; $5.5M MXN</p>
-            <p className="text-4xl font-headline font-extrabold text-[#00423c]">{macroMetrics.premiumCount}</p>
-          </div>
-        </div>
-      </div>
+      {/* Segmentación por precio total y por precio/m², con cortes editables */}
+      <SegmentacionEditable
+        titulo="Segmentación por precio total"
+        segmentos={segPrecio}
+        corte={cortePrecio}
+        onCambio={(c) => fijarCorte('precio', c)}
+        onRestaurar={restaurarCortes}
+        paso={100_000}
+        personalizado={cortes.precio !== null}
+      />
 
-      {/* Row 3: Price per m² Segmentation */}
-      <div className="mb-6 print:break-inside-avoid">
-        <h3 className="font-headline font-bold text-lg text-on-surface mb-4">Price per m² Segmentation</h3>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-100">
-            <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Value m²</p>
-            <p className="text-xs text-stone-400 mb-2">&lt; $25,000/m²</p>
-            <p className="text-4xl font-headline font-extrabold text-[#00423c]">{macroMetrics.valueSqmCount}</p>
-          </div>
-          <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-100">
-            <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Standard m²</p>
-            <p className="text-xs text-stone-400 mb-2">$25,000 - $35,000/m²</p>
-            <p className="text-4xl font-headline font-extrabold text-[#00423c]">{macroMetrics.standardSqmCount}</p>
-          </div>
-          <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-100">
-            <p className="text-sm font-bold text-stone-500 uppercase tracking-wider mb-2">Luxury m²</p>
-            <p className="text-xs text-stone-400 mb-2">&gt; $35,000/m²</p>
-            <p className="text-4xl font-headline font-extrabold text-[#00423c]">{macroMetrics.luxurySqmCount}</p>
-          </div>
-        </div>
-      </div>
+      <SegmentacionEditable
+        titulo="Segmentación por precio/m²"
+        segmentos={segM2}
+        corte={corteM2}
+        onCambio={(c) => fijarCorte('m2', c)}
+        onRestaurar={restaurarCortes}
+        paso={1_000}
+        personalizado={cortes.m2 !== null}
+      />
 
       {/* Row 4: Amenity Intelligence */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8 print:break-inside-avoid">
         <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-100">
-          <h3 className="font-headline font-bold text-lg text-on-surface mb-6">Top Amenities Coverage</h3>
+          <h3 className="font-headline font-bold text-lg text-on-surface mb-6">Amenidades más frecuentes</h3>
           <div className="space-y-4">
             {macroMetrics.topAmenities.map((amenity, index) => (
               <div key={index} className="flex items-center gap-4">
@@ -641,19 +628,19 @@ export default function YieldAnalysis({ data }: { data?: MarketData }) {
         </div>
         
         <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-100">
-          <h3 className="font-headline font-bold text-lg text-on-surface mb-6">Premium Indicator</h3>
-          <p className="text-sm text-stone-500 mb-4">Impact of Roof Garden or Alberca on Price/m²</p>
+          <h3 className="font-headline font-bold text-lg text-on-surface mb-6">Efecto de las amenidades premium</h3>
+          <p className="text-sm text-stone-500 mb-4">Diferencia de precio/m² entre anuncios con y sin roof garden o alberca</p>
           
           <div className="space-y-6">
             <div>
-              <p className="text-xs font-bold text-stone-400 uppercase tracking-wider mb-1">With Premium Amenities</p>
+              <p className="text-xs font-bold text-stone-400 uppercase tracking-wider mb-1">Con amenidad premium</p>
               <p className="text-2xl font-headline font-extrabold text-[#00423c]">
                 {formatCurrency(macroMetrics.avgPremiumWith)}<span className="text-lg font-medium text-stone-500">/m²</span>
               </p>
             </div>
             <div className="h-px bg-stone-100 w-full"></div>
             <div>
-              <p className="text-xs font-bold text-stone-400 uppercase tracking-wider mb-1">Without Premium Amenities</p>
+              <p className="text-xs font-bold text-stone-400 uppercase tracking-wider mb-1">Sin amenidad premium</p>
               <p className="text-2xl font-headline font-extrabold text-[#00423c]">
                 {formatCurrency(macroMetrics.avgPremiumWithout)}<span className="text-lg font-medium text-stone-500">/m²</span>
               </p>

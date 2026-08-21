@@ -224,6 +224,11 @@ def _fila_a_item(r, catalogo, es_renta: bool):
         "colonia_confiable": bool(norm["confiable"]),  # el inventario incluye TODO, con el flag honesto
         "zona": sanear_texto(r["zona"]),
         "descripcion": sanear_texto(r["descripcion_corta"]),
+        # Primera corrida que vio el anuncio. `fecha_scraping` nunca se actualiza
+        # (el insert es OR IGNORE sobre hash_dedup UNIQUE), así que es la fecha
+        # de primera vista, no la de la última corrida. Es lo que permite a la
+        # app calcular días en mercado en vez de guardar un entero congelado.
+        "fecha_primera_vista": r["fecha_scraping"],
     }
     if es_renta:
         item["renta_mensual"] = float(monto)

@@ -13,6 +13,8 @@
 // quien abra el archivo sepa exactamente qué falta.
 
 import { zonaDeFila } from './normalizarZona';
+import { meanOrNull as promedio, medianOrNull as mediana } from './stats';
+import { diasEnMercado, diasEnMercadoNum } from './mercado';
 import type { Property } from '../types';
 
 export interface Centroide {
@@ -52,16 +54,6 @@ export async function centroideDeZona(llave: string): Promise<Centroide | null> 
 }
 
 // --- Agregados por zona -------------------------------------------------------
-
-const mediana = (nums: number[]): number | null => {
-  if (nums.length === 0) return null;
-  const ord = [...nums].sort((a, b) => a - b);
-  const m = Math.floor(ord.length / 2);
-  return ord.length % 2 ? ord[m] : (ord[m - 1] + ord[m]) / 2;
-};
-
-const promedio = (nums: number[]): number | null =>
-  nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : null;
 
 const redondear = (n: number | null, decimales = 0): number | null =>
   n === null ? null : Number(n.toFixed(decimales));
@@ -115,7 +107,7 @@ export async function estudioAGeoJSON(
 
   const porZona = new Map<
     string,
-    { colonia: string; municipio: string; confiable: boolean; filas: Property[] }
+    { colonia: string; municipio: string; confiable: boolean; municipioExplicito: boolean; filas: Property[] }
   >();
   const sinZona: ZonaSinCentroide[] = [];
   let anunciosSinZona = 0;
@@ -128,10 +120,11 @@ export async function estudioAGeoJSON(
     }
     let grupo = porZona.get(z.llave);
     if (!grupo) {
-      grupo = { colonia: z.colonia, municipio: z.municipio, confiable: true, filas: [] };
+      grupo = { colonia: z.colonia, municipio: z.municipio, confiable: true, municipioExplicito: true, filas: [] };
       porZona.set(z.llave, grupo);
     }
     grupo.confiable = grupo.confiable && z.confiable;
+    grupo.municipioExplicito = grupo.municipioExplicito && z.municipioExplicito;
     grupo.filas.push(p);
   }
 
@@ -163,8 +156,11 @@ export async function estudioAGeoJSON(
     const metros = grupo.filas.map((p) => p.sqm).filter((n) => n > 0);
     const precioM2 = grupo.filas.filter((p) => p.price > 0 && p.sqm > 0).map((p) => p.price / p.sqm);
     const dias = grupo.filas
-      .map((p) => p.daysOnMarket)
-      .filter((n): n is number => typeof n === 'number' && n >= 0);
+      .map((p) => diasEnMercadoNum(p))
+      .filter((n): n is number => n !== null);
+    // Si algún anuncio de la zona solo tiene límite inferior, la mediana de la
+    // zona también lo es: el SIG debe poder distinguirlo.
+    const diasSonMinimo = grupo.filas.some((p) => diasEnMercado(p)?.esMinimo);
 
     exportados += grupo.filas.length;
     features.push({
@@ -175,6 +171,9 @@ export async function estudioAGeoJSON(
         colonia: grupo.colonia,
         municipio: grupo.municipio,
         zona_confiable: grupo.confiable ? 1 : 0,
+        // 0 = el municipio no venía en el dato y se asumió Aguascalientes.
+        // Permite filtrar en el SIG los puntos con municipio inferido.
+        municipio_explicito: grupo.municipioExplicito ? 1 : 0,
         n_anuncios: grupo.filas.length,
         n_venta: grupo.filas.filter((p) => p.operation === 'venta').length,
         n_renta: grupo.filas.filter((p) => p.operation === 'renta').length,
@@ -185,6 +184,7 @@ export async function estudioAGeoJSON(
         precio_m2_promedio: redondear(promedio(precioM2)),
         precio_m2_mediana: redondear(mediana(precioM2)),
         dias_mercado_mediana: redondear(mediana(dias)),
+        dias_mercado_es_minimo: dias.length > 0 && diasSonMinimo ? 1 : 0,
         precision_geo: centro.precision,
         metodo_geo: centro.metodo,
         fuente_geo: centro.fuente,
